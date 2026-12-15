@@ -7,9 +7,9 @@ cd "$(dirname "$0")/.."
 P=/content/mouher-prebuilt-py310/bin/python
 SOURCE="${SOURCE_PRODUCT:-mouher-shirt-001-test-v2}"
 PRODUCT="${V3_PRODUCT:-mouher-shirt-001-test-v3}"
-if [ ! -x "$P" ]; then
-  echo "Missing isolated prebuilt environment. Complete scripts/train_prebuilt.sh first." >&2
-  exit 1
+if [ ! -x "$P" ] || [ ! -f /content/mouher-prebuilt-py310/.mouher-ready-v1 ]; then
+  echo "Preparing precompiled CUDA environment (without restarting V2 training)"
+  bash scripts/train_prebuilt.sh --setup-only
 fi
 echo "[V3 1/4] Analyze real eye landmarks and blinking in isolated CPU environment"
 bash scripts/face_qa_v3.sh --source "$SOURCE" --product "$PRODUCT"
