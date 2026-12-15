@@ -195,7 +195,7 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
             with progress_lock:
                 if found:
                     count, maximum = found
-                    if maximum and count >= last_progress:
+                    if maximum and (total != maximum or count >= last_progress):
                         last_progress = count
                         last_advance = time.monotonic()
                         total = maximum
@@ -233,7 +233,7 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
         telemetry.event("failed", stage=stage, exit_code=code)
         raise RuntimeError(f"{stage} failed with code {code}. See {telemetry.log_path}")
     telemetry.update(stage=stage, stage_elapsed_seconds=round(time.monotonic()-started, 1),
-                     eta_seconds=0, progress_current=total if total else last_progress)
+                     eta_seconds=0, progress_current=total if stage == "train" and total else last_progress)
     telemetry.event("completed", stage=stage, seconds=round(time.monotonic()-started, 1))
     telemetry.note(f"DONE {stage} in {_duration(time.monotonic()-started)}")
 
@@ -288,8 +288,8 @@ def stage_dataset(source, product, telemetry=None):
     existing = read_json(manifest_file, {})
     if existing.get("source") == str(source) and existing.get("signature") == signature:
         if all((target / rel).is_file()
-               and _file_signature(target / rel) == sig
-               for rel, sig in signature.items()):
+               and (target / rel).stat().st_size == (source / rel).stat().st_size
+               for rel in signature):
             if telemetry:
                 telemetry.note(f"LOCAL DATASET CACHE HIT files={len(files)} path={target}")
             return target
@@ -299,7 +299,8 @@ def stage_dataset(source, product, telemetry=None):
         rel = file.relative_to(source)
         dest = target / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if not dest.is_file() or dest.stat().st_size != file.stat().st_size:
+        if (not dest.is_file() or dest.stat().st_size != file.stat().st_size
+                or existing.get("signature", {}).get(str(rel)) != signature[str(rel)]):
             with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as pending:
                 temp_name = pending.name
             try:
