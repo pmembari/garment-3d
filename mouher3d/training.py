@@ -460,6 +460,8 @@ def main(argv=None):
     if not root.is_dir():
         raise FileNotFoundError(f"Existing Drive product not found: {root}")
     report, selected = _dataset_validation(root, dataset)
+    if (root / "07_training/v3_manifest.json").is_file() and not args.foreground_v3:
+        raise RuntimeError("V3 foreground dataset requires --foreground-v3 to enable masks")
     if args.foreground_v3:
         foreground_manifest = read_json(root / "07_training/v3_manifest.json", {})
         if foreground_manifest.get("selected") != selected or not foreground_manifest.get("reuse_v2_poses"):
@@ -507,7 +509,8 @@ def main(argv=None):
     telemetry.note(f"RUN_DIR={output} checkpoint={checkpoint or 'none'}")
     telemetry.update(run_directory=str(output), dataset=str(local_dataset), drive_dataset=str(dataset),
                      checkpoint=str(checkpoint) if checkpoint else None)
-    if checkpoint_step(checkpoint) >= args.iterations:
+    # Nerfstudio saves the final 0-indexed step (6999 for 7000 iterations).
+    if checkpoint is not None and checkpoint_step(checkpoint) >= args.iterations - 1:
         telemetry.note("Training checkpoint has reached requested iteration target; skipping training")
     else:
         # Explicit preflight, without deleting the torch extension cache.
