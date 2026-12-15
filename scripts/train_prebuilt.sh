@@ -37,5 +37,9 @@ torch.cuda.synchronize()
 print("PREBUILT CUDA READY", torch.__version__, torch.cuda.get_device_name(0))
 PY
 touch "$ENV/.mouher-ready-v1"
+if [ "${1:-}" = "--setup-only" ]; then
+  echo "PREBUILT ENV READY (setup only; V2 training skipped)"
+  exit 0
+fi
 echo "[4/4] Starting training with existing approved dataset"
 exec "$P" -u -m mouher3d.training --product mouher-shirt-001-test-v2 --iterations 7000 --max-jobs 2 --heartbeat 15 --export "$@"
