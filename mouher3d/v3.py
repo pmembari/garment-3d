@@ -186,6 +186,7 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
         # Reject unreliable eye observations only, retaining the garment.
         skip_eyes = bool(face["face_visible"] and (
             (face["eye_open"] is not None and face["eye_open"] < 0.13)
+            or face.get("temporal_eye_outlier", False)
             or (face["face_sharpness"] is not None and face["face_sharpness"] < 30)))
         # Binary masks are required by the Nerfstudio full-frame loader.
         valid = (alpha >= 128).astype("uint8") * 255
