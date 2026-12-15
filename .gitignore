@@ -1,0 +1,20 @@
+# Runtime assets must remain in Google Drive or local Colab storage.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.mp4
+*.mov
+*.ply
+*.spz
+*.sog
+*.zip
+*.csv
+*.jpg
+*.jpeg
+*.png
+*.webp
+pipeline_state.json
