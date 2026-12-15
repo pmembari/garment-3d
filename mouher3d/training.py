@@ -158,25 +158,64 @@ def ram_stats():
         return {}
 
 
+def compiler_progress(build_dir):
+    """Read Ninja's own completed-build ledger, not elapsed-time guesses."""
+    build_dir = Path(build_dir)
+    ninja = build_dir / "build.ninja"
+    ledger = build_dir / ".ninja_log"
+    if not ninja.is_file():
+        return None
+    text = ninja.read_text(errors="replace")
+    # Include object and final shared-library targets; parse rules from build.ninja.
+    paths = []
+    for line in text.splitlines():
+        if line.startswith("build ") and ":" in line:
+            targets = line[6:].split(":", 1)[0].split()
+            paths.extend(t for t in targets if t.endswith((".o", ".so")))
+    if not paths:
+        return None
+    # Ninja may not flush the ledger until a command completes.
+    completed = set()
+    if ledger.is_file():
+        for line in ledger.read_text(errors="replace").splitlines():
+            cols = line.split("\t")
+            if len(cols) >= 4 and cols[0].isdigit():
+                completed.add(cols[3])
+    done = sum(1 for name in paths if
+               (build_dir / name).is_file() or name in completed)
+    return done, len(paths)
+
+
+def find_compile_directory():
+    root = Path.home() / ".cache/torch_extensions"
+    if not root.is_dir():
+        return None
+    dirs = list(root.glob("*/gsplat_cuda/build.ninja"))
+    return max(dirs, key=lambda x: x.stat().st_mtime).parent if dirs else None
+
+
 def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
-    """Stream process output; report only observed progress and measured-rate ETAs."""
+    """Live heartbeats, actual Ninja progress, and training iteration counters."""
     command = [str(x) for x in command]
     variables = os.environ.copy()
     variables.update(env or {})
     variables.update({"PYTHONUNBUFFERED": "1", "NINJA_STATUS": "[%f/%t] ",
                       "TERM": "dumb", "NO_COLOR": "1"})
     telemetry.note(f"START {stage}: {' '.join(command)}")
+    telemetry.sync_log()
     telemetry.update(stage=stage, progress_current=starting, progress_total=total,
                      progress_known=total is not None, eta_seconds=None)
     stop = threading.Event()
     started = time.monotonic()
     last_advance = started
     last_progress = starting
-    process = subprocess.Popen(command, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, bufsize=1,
-                               env=variables, start_new_session=True,
-                               errors="replace")
-    progress_lock = threading.Lock()
+    build_total = None
+    progress_lock = threading.RLock()
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, bufsize=1, env=variables,
+        start_new_session=True, errors="replace"
+    )
     bar = None
     if tqdm is not None:
         bar = tqdm(total=total, initial=starting if total else 0,
@@ -184,51 +223,71 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                    dynamic_ncols=True, mininterval=1, leave=True, file=sys.stderr)
     last_persist = started
 
-
     def heartbeat():
+        nonlocal last_progress, last_advance, build_total
         while not stop.wait(telemetry.interval):
             with progress_lock:
+                # The gsplat build often does not stream Ninja stdout to Colab.
+                # Read real completed object files directly every heartbeat.
+                if stage == "compile":
+                    build_dir = find_compile_directory()
+                    observed = compiler_progress(build_dir) if build_dir else None
+                    if observed is not None:
+                        done, count = observed
+                        if count != build_total or done > last_progress:
+                            last_progress = done
+                            build_total = count
+                            last_advance = time.monotonic()
+                            if bar is not None:
+                                bar.total = count
+                                bar.n = done
+                                bar.refresh()
                 done = last_progress
                 elapsed = time.monotonic() - started
-                known = total is not None
+                effective_total = build_total if stage == "compile" else total
+                known = effective_total is not None
                 estimated = None
                 if stage == "train" and known and done > starting:
                     rate = (done - starting) / max(elapsed, 0.001)
-                    estimated = (total - done) / rate if rate > 0 else None
+                    estimated = (effective_total - done) / rate if rate > 0 else None
                 snapshot = {"stage_elapsed_seconds": round(elapsed, 1),
-                            "progress_current": done, "progress_known": known,
+                            "progress_current": done, "progress_total": effective_total,
+                            "progress_known": known,
                             "eta_seconds": round(estimated, 1) if estimated is not None else None,
                             "seconds_since_progress": round(time.monotonic() - last_advance, 1),
                             **gpu_stats(), **ram_stats()}
                 if stage == "compile":
-                    # Observe compiler workers rather than inventing a percent.
                     try:
-                        compiler_out = subprocess.check_output(
+                        out = subprocess.check_output(
                             ["ps", "-eo", "comm="], text=True, timeout=4)
                         workers = ("nvcc", "ptxas", "cicc", "cc1plus", "ninja")
                         snapshot["compiler_workers"] = {
-                            worker: sum(1 for line in compiler_out.splitlines()
-                                        if line.strip() == worker) for worker in workers
+                            w: sum(line.strip() == w for line in out.splitlines())
+                            for w in workers
                         }
                     except (OSError, subprocess.SubprocessError):
                         snapshot["compiler_workers"] = {}
                 telemetry.update(**snapshot)
+                gauge = (f"{done}/{effective_total} ({done*100/effective_total:.1f}%)"
+                         if known and effective_total else "unknown")
+                if bar is not None and known:
+                    bar.set_postfix_str(
+                        f"GPU={snapshot.get('gpu_util_pct','?')}% "
+                        f"VRAM={snapshot.get('gpu_vram_mib','?')}MiB", refresh=True)
+                telemetry.note(
+                    f"HEARTBEAT {stage} elapsed={_duration(elapsed)} progress={gauge} "
+                    f"ETA={_duration(estimated)} gpu={snapshot.get('gpu_util_pct','?')}% "
+                    f"vram={snapshot.get('gpu_vram_mib','?')}MiB "
+                    f"ram_available={snapshot.get('ram_available_mib','?')}MiB "
+                    f"compiler_workers={snapshot.get('compiler_workers',{})}"
+                )
                 telemetry.sync_log()
-                if bar is not None and total is not None:
-                    bar.set_postfix_str(f"GPU={snapshot.get('gpu_util_pct','?')}% VRAM={snapshot.get('gpu_vram_mib','?')}MiB", refresh=False)
-                gauge = (f"{done}/{total} ({done*100/total:.1f}%)" if known and total else
-                         "unknown (no machine-readable counter)")
-                telemetry.note(f"HEARTBEAT {stage} elapsed={_duration(elapsed)} progress={gauge} "
-                               f"ETA={_duration(estimated)} gpu={snapshot.get('gpu_util_pct','?')}% "
-                               f"vram={snapshot.get('gpu_vram_mib','?')}MiB "
-                               f"ram_available={snapshot.get('ram_available_mib','?')}MiB "
-                               f"compiler_workers={snapshot.get('compiler_workers',{})}")
+
     watcher = threading.Thread(target=heartbeat, daemon=True)
     watcher.start()
     code = None
     try:
         # Some CLI tools redraw a single terminal line using carriage returns.
-        # With a PIPE they may buffer updates; telemetry then stays explicitly unknown.
         for raw in process.stdout:
             telemetry.write(raw)
             clean = ANSI.sub("", raw)
@@ -238,22 +297,17 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                 now = time.monotonic()
                 if found:
                     count, maximum = found
-                    if maximum and (total != maximum or count >= last_progress):
+                    if maximum and (build_total != maximum or count >= last_progress):
                         last_progress = count
-                        last_advance = time.monotonic()
-                        total = maximum
+                        last_advance = now
+                        build_total = maximum
                         if bar is not None:
                             bar.total = maximum
                             bar.n = count
                             bar.refresh()
-                        if now - last_persist >= 5 or count == maximum:
-                            telemetry.update(progress_current=count, progress_total=maximum,
-                                             progress_known=True)
-                            telemetry.event("progress", stage=stage, current=count, total=maximum)
-                            last_persist = now
                 elif step is not None and step > last_progress:
                     last_progress = step
-                    last_advance = time.monotonic()
+                    last_advance = now
                     if bar is not None:
                         bar.n = step
                         bar.refresh()
@@ -276,7 +330,6 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
             except ProcessLookupError:
                 pass
             process.wait()
-        telemetry.sync_log()
         telemetry.update(status="interrupted")
         telemetry.event("interrupted", stage=stage)
         raise
@@ -290,12 +343,12 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
         telemetry.update(status="failed", exit_code=code, stage=stage)
         telemetry.event("failed", stage=stage, exit_code=code)
         raise RuntimeError(f"{stage} failed with code {code}. See {telemetry.log_path}")
+    final_current = total if stage == "train" and total else last_progress
     telemetry.update(stage=stage, stage_elapsed_seconds=round(time.monotonic()-started, 1),
-                     eta_seconds=0, progress_current=total if stage == "train" and total else last_progress)
+                     eta_seconds=0, progress_current=final_current)
     telemetry.event("completed", stage=stage, seconds=round(time.monotonic()-started, 1))
     telemetry.note(f"DONE {stage} in {_duration(time.monotonic()-started)}")
     telemetry.sync_log()
-
 
 def _dataset_validation(root, dataset):
     selection = read_json(root / "04_selection/selected.json", {})
@@ -412,7 +465,9 @@ def main(argv=None):
         raise RuntimeError("Nerfstudio exporter missing")
     if not shutil.which("nvidia-smi"):
         raise RuntimeError("GPU runtime required")
-    os.environ["MAX_JOBS"] = str(args.max_jobs)
+    cpu_count = os.cpu_count() or 2
+    effective_jobs = min(args.max_jobs, cpu_count)
+    os.environ["MAX_JOBS"] = str(effective_jobs)
     os.environ["TORCH_CUDA_ARCH_LIST"] = "7.5"
     os.environ["PYTHONUNBUFFERED"] = "1"
 
@@ -435,6 +490,8 @@ def main(argv=None):
     output.mkdir(parents=True, exist_ok=True)
     logs = root / "logs" / ("training_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"))
     telemetry = Telemetry(logs, args.heartbeat)
+    telemetry.note(f"CPU cores={cpu_count} | MAX_JOBS={effective_jobs} (requested {args.max_jobs})")
+    telemetry.sync_log()
     local_dataset = stage_dataset(dataset, args.product, telemetry)
     telemetry.note(f"REUSE approved geometry={report['registered']}/{report['expected']} "
                    f"points={report['point_count']} images={len(selected)}")
