@@ -82,6 +82,32 @@ class V3Tests(unittest.TestCase):
                 cv2.imread(str(src / "05_export/input" / name)).shape,
                 picture.shape)
 
+    def test_ply_cleanup_keeps_original_and_prunes_one_outlier(self):
+        try:
+            import numpy as np
+            import scipy
+            from plyfile import PlyData, PlyElement
+        except ImportError:
+            self.skipTest("PLY cleanup dependencies optional")
+        from mouher3d.refinement import review_ply
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            original = base / "splat.ply"
+            cleaned = base / "splat_clean.ply"
+            points = np.zeros(101, dtype=[("x", "f4"), ("y", "f4"),
+                                           ("z", "f4"), ("opacity", "f4")])
+            for i in range(100):
+                points[i]["x"] = (i % 10)*0.01
+                points[i]["y"] = (i // 10)*0.01
+            points[-1]["x"] = 500.0
+            points[-1]["y"] = 500.0
+            PlyData([PlyElement.describe(points, "vertex")]).write(str(original))
+            report = review_ply(original, cleaned, base / "quality.json")
+            self.assertEqual(report["gaussians_input"], 101)
+            self.assertEqual(report["gaussians_output"], 100)
+            self.assertEqual(len(PlyData.read(str(original))["vertex"].data), 101)
+            self.assertEqual(len(PlyData.read(str(cleaned))["vertex"].data), 100)
+
     def test_face_no_detector(self):
         try:
             import numpy as np
