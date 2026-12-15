@@ -62,3 +62,22 @@ Run \`python -m mouher3d.cli train\` **only** after geometry validation and expl
 \`python -m unittest discover -s tests -v\`
 
 The tests cover checkpoint validation, rerun decisions, and safe state writes. GPU integration needs a live Colab runtime and remains unverified.
+
+
+## Resume approved V2 training with long-running process telemetry
+
+Open the **last single-cell section** of `colab/Mouher_3D.ipynb` on your existing T4 runtime. Do not rerun preprocessing. It requires the already-approved `MyDrive/3Ds/mouher-shirt-001-test-v2/07_training/dataset` from the successful 80/80 COLMAP reconstruction.
+
+```bash
+python -u -m mouher3d.training --product mouher-shirt-001-test-v2 --iterations 7000 --max-jobs 3 --heartbeat 15 --export
+```
+
+The command writes `logs/training_<UTC timestamp>/training.log`, `events.jsonl`, and atomic `status.json` on Google Drive. Every 15 seconds, it reports elapsed time, last *observed* compiler/training progress, GPU utilization/VRAM, available system RAM, and an ETA **only when a usable progress rate exists**. `nvidia-smi` may show an idle GPU while CUDA extensions compile on CPU. Missing iteration counters are reported as unknown rather than inventing a percentage.
+
+### Local SSD input cache
+
+The approved training dataset is staged once per Colab runtime from `07_training/dataset` on Drive to `/content/mouher-training-cache/<product>/dataset`. Training reads images and COLMAP data locally instead of over Drive FUSE. Subsequent runs reuse this local cache when the Drive source signatures match. **Drive is the authoritative source**; the cache can disappear on runtime reset. Checkpoints, logs and final export are written to Drive throughout the run. Only input reads are moved to local SSD, so slow checkpoint writes may remain.
+
+### Resume behavior
+
+The runner scans `07_training/runs` for the latest nonempty `step-*.ckpt` and passes its parent to Nerfstudio `--load-dir`. It never reruns COLMAP, detection, segmentation or selection. Saving every 500 steps means work after the latest checkpoint can be lost when interrupted. Do not stop a run during a checkpoint write. If compilation fails, the tool retains torch's cache and all Drive artifacts. `--run-dir` selects a run to search for checkpoints. Progress in the compile stage depends on Ninja emitting counters; otherwise it is explicitly unknown while heartbeat/resource telemetry continues. Training progress depends on Nerfstudio's actual emitted counters. CUDA/Torch/gsplat compilation and export remain to be verified on a live Colab T4; these changes have unit tests but are not an end-to-end GPU acceptance test.

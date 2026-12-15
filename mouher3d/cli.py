@@ -19,6 +19,10 @@ def get_args():
     parser.add_argument("--reject", default="", help="Comma-separated frame indices")
     parser.add_argument("--manual-boxes", type=Path, default=None)
     parser.add_argument("--iterations", type=int, default=7000)
+    parser.add_argument("--max-jobs", type=int, default=3, help="CUDA compilation parallel jobs")
+    parser.add_argument("--heartbeat", type=int, default=15, help="Telemetry interval in seconds")
+    parser.add_argument("--export", action="store_true", help="Export trained Gaussian PLY")
+    parser.add_argument("--run-dir", type=Path, default=None, help="Existing run directory to resume")
     return parser.parse_args()
 
 
@@ -34,6 +38,17 @@ def main():
             from .core import read_json
             manifest = read_json(path, {})
             print(f"{path.stem:20} {manifest.get('status', 'invalid'):12} {manifest.get('key', '')[:12]}")
+        return
+    if args.stage == "train":
+        from .training import main as train_main
+        training_args = ["--root", str(args.root), "--product", args.product,
+                         "--iterations", str(args.iterations), "--max-jobs", str(args.max_jobs),
+                         "--heartbeat", str(args.heartbeat)]
+        if args.export:
+            training_args.append("--export")
+        if args.run_dir is not None:
+            training_args.extend(["--run-dir", str(args.run_dir)])
+        train_main(training_args)
         return
     from .core import read_json
     from .preprocess import extract, score_select_export, segment
@@ -53,9 +68,6 @@ def main():
     elif args.stage == "geometry":
         from .geometry import reconstruct
         print(json.dumps(reconstruct(ws), indent=2))
-    elif args.stage == "train":
-        from .geometry import train_splatfacto
-        print(train_splatfacto(ws, args.iterations))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,492 @@
+"""Resumable, Drive-backed Splatfacto training with honest progress telemetry.
+
+This module never reruns COLMAP, extraction, masks, or selection.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import hashlib
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .core import atomic_json, read_json
+
+try:
+    from tqdm.auto import tqdm
+except ImportError:
+    tqdm = None
+
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+BUILD = re.compile(r"\[\s*(\d+)\s*/\s*(\d+)\s*\]")
+STEP = re.compile(r"(?<!\d)(\d{1,9})\s*\(\s*(?:\d+(?:\.\d+)?)\s*%\s*\)")
+STEP_ALT = re.compile(r"\b(?:step|iteration|iter)\s*[:=]\s*(\d+)\b", re.I)
+
+
+def _clock():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _duration(seconds):
+    if seconds is None:
+        return "unknown"
+    return f"{max(0, int(seconds)) // 60}m {max(0, int(seconds)) % 60:02d}s"
+
+
+def parse_step(line, maximum):
+    """Only count unambiguous training counters; never infer progress from time."""
+    line = ANSI.sub("", line)
+    for pattern in (STEP, STEP_ALT):
+        match = pattern.search(line)
+        if match:
+            value = int(match.group(1))
+            if 0 <= value <= maximum:
+                return value
+    return None
+
+
+def parse_build(line):
+    match = BUILD.search(ANSI.sub("", line))
+    if not match:
+        return None
+    done, total = map(int, match.groups())
+    return (done, total) if 0 <= done <= total and total > 0 else None
+
+
+def latest_checkpoint(directory):
+    checkpoints = list(directory.rglob("step-*.ckpt")) if directory.exists() else []
+    # Exclude incomplete files and sort by iteration, not last-modified timestamps.
+    checkpoints = [p for p in checkpoints if p.is_file() and p.stat().st_size > 0]
+    def step(p):
+        m = re.search(r"step-(\d+)\.ckpt$", p.name)
+        return int(m.group(1)) if m else -1
+    return max(checkpoints, key=lambda p: (step(p), p.stat().st_mtime)) if checkpoints else None
+
+
+def checkpoint_step(path):
+    if path is None:
+        return 0
+    m = re.search(r"step-(\d+)\.ckpt$", path.name)
+    return int(m.group(1)) if m else 0
+
+
+class Telemetry:
+    def __init__(self, base, heartbeat_seconds=15):
+        self.base = Path(base)
+        self.base.mkdir(parents=True, exist_ok=True)
+        self.log_path = self.base / "training.log"
+        self.local_log_path = Path("/content/mouher-training-cache/telemetry") / self.base.name / "training.log"
+        self.local_log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.synced_bytes = 0
+        self.events_path = self.base / "events.jsonl"
+        self.status_path = self.base / "status.json"
+        self.interval = max(3, heartbeat_seconds)
+        self.started = time.monotonic()
+        self.lock = threading.RLock()
+        self.state = {"stage": "starting", "status": "running", "started_at": _clock(),
+                      "elapsed_seconds": 0, "progress_known": False, "eta_seconds": None}
+        self._commit()
+
+    def _commit(self):
+        atomic_json(self.status_path, self.state)
+
+    def update(self, **fields):
+        with self.lock:
+            self.state.update(fields, updated_at=_clock(),
+                              elapsed_seconds=round(time.monotonic() - self.started, 1))
+            self._commit()
+
+    def event(self, kind, **details):
+        record = {"time": _clock(), "kind": kind, **details}
+        with self.lock, self.events_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        return record
+
+    def write(self, text):
+        # Avoid thousands of tiny writes to Google Drive FUSE during training.
+        with self.lock, self.local_log_path.open("a", encoding="utf-8") as f:
+            f.write(text)
+        print(text, end="", flush=True)
+
+    def sync_log(self):
+        with self.lock:
+            with self.local_log_path.open("rb") as src:
+                src.seek(self.synced_bytes)
+                data = src.read()
+            if data:
+                with self.log_path.open("ab") as dst:
+                    dst.write(data)
+                self.synced_bytes += len(data)
+
+    def note(self, message):
+        self.write(f"[{_clock()}] {message}\n")
+        self.event("note", message=message)
+
+
+def gpu_stats():
+    if not shutil.which("nvidia-smi"):
+        return {}
+    try:
+        text = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
+             "--format=csv,noheader,nounits"], text=True, timeout=5
+        ).splitlines()[0]
+        util, used, total = (int(x.strip()) for x in text.split(","))
+        return {"gpu_util_pct": util, "gpu_vram_mib": used, "gpu_vram_total_mib": total}
+    except (OSError, ValueError, subprocess.SubprocessError, IndexError):
+        return {}
+
+
+def ram_stats():
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            entries = {}
+            for line in f:
+                k, _, v = line.partition(":")
+                entries[k] = int(v.strip().split()[0])
+        return {"ram_available_mib": entries.get("MemAvailable", 0) // 1024}
+    except (OSError, ValueError, IndexError):
+        return {}
+
+
+def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
+    """Stream process output; report only observed progress and measured-rate ETAs."""
+    command = [str(x) for x in command]
+    variables = os.environ.copy()
+    variables.update(env or {})
+    variables.update({"PYTHONUNBUFFERED": "1", "NINJA_STATUS": "[%f/%t] ",
+                      "TERM": "dumb", "NO_COLOR": "1"})
+    telemetry.note(f"START {stage}: {' '.join(command)}")
+    telemetry.update(stage=stage, progress_current=starting, progress_total=total,
+                     progress_known=total is not None, eta_seconds=None)
+    stop = threading.Event()
+    started = time.monotonic()
+    last_advance = started
+    last_progress = starting
+    process = subprocess.Popen(command, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, bufsize=1,
+                               env=variables, start_new_session=True,
+                               errors="replace")
+    progress_lock = threading.Lock()
+    bar = None
+    if tqdm is not None:
+        bar = tqdm(total=total, initial=starting if total else 0,
+                   desc=f"Mouher {stage}", unit="iter" if stage == "train" else "job",
+                   dynamic_ncols=True, mininterval=1, leave=True, file=sys.stderr)
+    last_persist = started
+
+
+    def heartbeat():
+        while not stop.wait(telemetry.interval):
+            with progress_lock:
+                done = last_progress
+                elapsed = time.monotonic() - started
+                known = total is not None
+                estimated = None
+                if stage == "train" and known and done > starting:
+                    rate = (done - starting) / max(elapsed, 0.001)
+                    estimated = (total - done) / rate if rate > 0 else None
+                snapshot = {"stage_elapsed_seconds": round(elapsed, 1),
+                            "progress_current": done, "progress_known": known,
+                            "eta_seconds": round(estimated, 1) if estimated is not None else None,
+                            "seconds_since_progress": round(time.monotonic() - last_advance, 1),
+                            **gpu_stats(), **ram_stats()}
+                if stage == "compile":
+                    # Observe compiler workers rather than inventing a percent.
+                    try:
+                        compiler_out = subprocess.check_output(
+                            ["ps", "-eo", "comm="], text=True, timeout=4)
+                        workers = ("nvcc", "ptxas", "cicc", "cc1plus", "ninja")
+                        snapshot["compiler_workers"] = {
+                            worker: sum(1 for line in compiler_out.splitlines()
+                                        if line.strip() == worker) for worker in workers
+                        }
+                    except (OSError, subprocess.SubprocessError):
+                        snapshot["compiler_workers"] = {}
+                telemetry.update(**snapshot)
+                telemetry.sync_log()
+                if bar is not None and total is not None:
+                    bar.set_postfix_str(f"GPU={snapshot.get('gpu_util_pct','?')}% VRAM={snapshot.get('gpu_vram_mib','?')}MiB", refresh=False)
+                gauge = (f"{done}/{total} ({done*100/total:.1f}%)" if known and total else
+                         "unknown (no machine-readable counter)")
+                telemetry.note(f"HEARTBEAT {stage} elapsed={_duration(elapsed)} progress={gauge} "
+                               f"ETA={_duration(estimated)} gpu={snapshot.get('gpu_util_pct','?')}% "
+                               f"vram={snapshot.get('gpu_vram_mib','?')}MiB "
+                               f"ram_available={snapshot.get('ram_available_mib','?')}MiB "
+                               f"compiler_workers={snapshot.get('compiler_workers',{})}")
+    watcher = threading.Thread(target=heartbeat, daemon=True)
+    watcher.start()
+    code = None
+    try:
+        # Some CLI tools redraw a single terminal line using carriage returns.
+        # With a PIPE they may buffer updates; telemetry then stays explicitly unknown.
+        for raw in process.stdout:
+            telemetry.write(raw)
+            clean = ANSI.sub("", raw)
+            found = parse_build(clean) if stage == "compile" else None
+            step = parse_step(clean, total) if stage == "train" and total else None
+            with progress_lock:
+                now = time.monotonic()
+                if found:
+                    count, maximum = found
+                    if maximum and (total != maximum or count >= last_progress):
+                        last_progress = count
+                        last_advance = time.monotonic()
+                        total = maximum
+                        if bar is not None:
+                            bar.total = maximum
+                            bar.n = count
+                            bar.refresh()
+                        if now - last_persist >= 5 or count == maximum:
+                            telemetry.update(progress_current=count, progress_total=maximum,
+                                             progress_known=True)
+                            telemetry.event("progress", stage=stage, current=count, total=maximum)
+                            last_persist = now
+                elif step is not None and step > last_progress:
+                    last_progress = step
+                    last_advance = time.monotonic()
+                    if bar is not None:
+                        bar.n = step
+                        bar.refresh()
+                    if now - last_persist >= 5 or step == total:
+                        telemetry.update(progress_current=step)
+                        telemetry.event("progress", stage=stage, current=step, total=total)
+                        last_persist = now
+        code = process.wait()
+    except KeyboardInterrupt:
+        telemetry.note(f"INTERRUPT {stage}; terminating child process group")
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+        telemetry.sync_log()
+        telemetry.update(status="interrupted")
+        telemetry.event("interrupted", stage=stage)
+        raise
+    finally:
+        stop.set()
+        watcher.join(timeout=telemetry.interval + 6)
+        telemetry.sync_log()
+        if bar is not None:
+            bar.close()
+    if code != 0:
+        telemetry.update(status="failed", exit_code=code, stage=stage)
+        telemetry.event("failed", stage=stage, exit_code=code)
+        raise RuntimeError(f"{stage} failed with code {code}. See {telemetry.log_path}")
+    telemetry.update(stage=stage, stage_elapsed_seconds=round(time.monotonic()-started, 1),
+                     eta_seconds=0, progress_current=total if stage == "train" and total else last_progress)
+    telemetry.event("completed", stage=stage, seconds=round(time.monotonic()-started, 1))
+    telemetry.note(f"DONE {stage} in {_duration(time.monotonic()-started)}")
+    telemetry.sync_log()
+
+
+def _dataset_validation(root, dataset):
+    selection = read_json(root / "04_selection/selected.json", {})
+    report = read_json(root / "06_geometry/validation.json", {})
+    approval = read_json(root / "06_geometry/approval.json", {})
+    if not report.get("passes_numeric_gate"):
+        raise RuntimeError("Geometry numeric gate not passed")
+    if approval.get("approved") is not True or approval.get("geometry_key") != report.get("key"):
+        raise RuntimeError("Geometry approval missing or does not match")
+    names = selection.get("selected", [])
+    if not names:
+        raise RuntimeError("No selected frames")
+    for item in ("cameras.bin", "images.bin", "points3D.bin"):
+        if not (dataset / "sparse/0" / item).is_file():
+            raise FileNotFoundError(dataset / "sparse/0" / item)
+    for name in names:
+        if not (dataset / "images" / name).is_file():
+            raise FileNotFoundError(dataset / "images" / name)
+    # The persistent dataset was built from the successful COLMAP run.
+    # Refuse invisible changes to its selected image set.
+    dataset_names = {p.name for p in (dataset / "images").glob("*.jpg")}
+    if dataset_names != set(names):
+        raise RuntimeError("Training dataset image list differs from approved selection")
+    return report, names
+
+
+
+def _file_signature(path):
+    stat = path.stat()
+    return f"{stat.st_size}:{stat.st_mtime_ns}"
+
+
+def stage_dataset(source, product, telemetry=None, cache_root=None):
+    """Reuse the persistent approved Drive dataset, but train from local Colab SSD.
+
+    Files are copied once per runtime to /content/mouher-training-cache/<product>.
+    The cache manifest records filename, size, mtime_ns, and SHA256 for the
+    sparse COLMAP files. Image checks are size/mtime based to avoid hashing
+    GBs of data on every start. The Drive source is never edited/deleted.
+    """
+    source = Path(source)
+    base = Path(cache_root or "/content/mouher-training-cache") / product
+    target = base / "dataset"
+    manifest_file = base / "dataset-manifest.json"
+    files = sorted(p for p in source.rglob("*") if p.is_file())
+    if not files:
+        raise RuntimeError(f"No training data files found in {source}")
+    signature = {str(f.relative_to(source)): _file_signature(f) for f in files}
+    existing = read_json(manifest_file, {})
+    if existing.get("source") == str(source) and existing.get("signature") == signature:
+        if all((target / rel).is_file()
+               and (target / rel).stat().st_size == (source / rel).stat().st_size
+               for rel in signature):
+            if telemetry:
+                telemetry.note(f"LOCAL DATASET CACHE HIT files={len(files)} path={target}")
+            return target
+    if telemetry:
+        telemetry.note(f"STAGING {len(files)} training files Drive -> Colab local SSD: {target}")
+    for idx, file in enumerate(files, 1):
+        rel = file.relative_to(source)
+        dest = target / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if (not dest.is_file() or dest.stat().st_size != file.stat().st_size
+                or existing.get("signature", {}).get(str(rel)) != signature[str(rel)]):
+            with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as pending:
+                temp_name = pending.name
+            try:
+                shutil.copy2(file, temp_name)
+                os.replace(temp_name, dest)
+            finally:
+                if os.path.exists(temp_name):
+                    os.unlink(temp_name)
+        # Drive copy is I/O-bound: no fabricated percentage based on bytes.
+        if idx % 10 == 0 or idx == len(files):
+            if telemetry:
+                telemetry.note(f"STAGING progress={idx}/{len(files)} files")
+                telemetry.update(stage="staging", progress_current=idx,
+                                 progress_total=len(files), progress_known=True)
+    atomic_json(manifest_file, {"source": str(source), "signature": signature,
+                                "created_at": _clock()})
+    return target
+
+def _find_runs(root):
+    base = root / "07_training/runs"
+    if not base.exists():
+        return []
+    return sorted(
+        [p for p in base.iterdir() if p.is_dir() and list(p.rglob("config.yml"))],
+        key=lambda p: p.stat().st_mtime, reverse=True
+    )
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Resume Mouher V2 from approved COLMAP data.")
+    p.add_argument("--root", type=Path, default=Path("/content/drive/MyDrive/3Ds"))
+    p.add_argument("--product", default="mouher-shirt-001-test-v2")
+    p.add_argument("--iterations", type=int, default=7000)
+    p.add_argument("--max-jobs", type=int, default=2)
+    p.add_argument("--heartbeat", type=int, default=15)
+    p.add_argument("--export", action="store_true", help="Export real Gaussian PLY after training")
+    p.add_argument("--run-dir", type=Path, default=None,
+                   help="Specific existing training run; defaults to latest run with checkpoint")
+    args = p.parse_args(argv)
+    if args.iterations < 1 or args.max_jobs < 1:
+        p.error("iterations and max-jobs must be positive")
+    root = args.root / args.product
+    dataset = root / "07_training/dataset"
+    if not root.is_dir():
+        raise FileNotFoundError(f"Existing Drive product not found: {root}")
+    report, selected = _dataset_validation(root, dataset)
+    if not shutil.which("ns-train"):
+        raise RuntimeError("Nerfstudio missing: install into current Colab runtime")
+    if args.export and not shutil.which("ns-export"):
+        raise RuntimeError("Nerfstudio exporter missing")
+    if not shutil.which("nvidia-smi"):
+        raise RuntimeError("GPU runtime required")
+    os.environ["MAX_JOBS"] = str(args.max_jobs)
+    os.environ["TORCH_CUDA_ARCH_LIST"] = "7.5"
+    os.environ["PYTHONUNBUFFERED"] = "1"
+
+    runs = [args.run_dir] if args.run_dir else _find_runs(root)
+    resume_dir = None
+    checkpoint = None
+    for candidate in runs:
+        if candidate and candidate.exists():
+            ckpt = latest_checkpoint(candidate)
+            if ckpt is not None:
+                resume_dir, checkpoint = candidate, ckpt
+                break
+
+    if resume_dir is not None:
+        output = resume_dir
+    elif args.run_dir:
+        output = args.run_dir
+    else:
+        output = root / "07_training/runs" / ("resume_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"))
+    output.mkdir(parents=True, exist_ok=True)
+    logs = root / "logs" / ("training_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"))
+    telemetry = Telemetry(logs, args.heartbeat)
+    local_dataset = stage_dataset(dataset, args.product, telemetry)
+    telemetry.note(f"REUSE approved geometry={report['registered']}/{report['expected']} "
+                   f"points={report['point_count']} images={len(selected)}")
+    telemetry.note("SKIP extraction/YOLO/SAM2/selection/COLMAP/approval")
+    telemetry.note(f"RUN_DIR={output} checkpoint={checkpoint or 'none'}")
+    telemetry.update(run_directory=str(output), dataset=str(local_dataset), drive_dataset=str(dataset),
+                     checkpoint=str(checkpoint) if checkpoint else None)
+    if checkpoint_step(checkpoint) >= args.iterations:
+        telemetry.note("Training checkpoint has reached requested iteration target; skipping training")
+    else:
+        # Explicit preflight, without deleting the torch extension cache.
+        compile_cmd = [
+            sys.executable, "-u", "-c",
+            "import torch.utils.cpp_extension as ext\n"
+            "_original = ext.load\n"
+            "def _verbose_load(*args, **kwargs):\n"
+            "    kwargs['verbose'] = True\n"
+            "    return _original(*args, **kwargs)\n"
+            "ext.load = _verbose_load\n"
+            "from gsplat.cuda._backend import _C\n"
+            "assert _C is not None\n"
+            "print('GSPLAT CUDA READY', flush=True)\n"
+        ]
+        run_logged(compile_cmd, telemetry, "compile",
+                   env={"NINJA_STATUS": "[%f/%t] ", "VERBOSE": "1"})
+        cmd = ["ns-train", "splatfacto", "--max-num-iterations", str(args.iterations),
+               "--steps-per-save", "500", "--output-dir", str(output),
+               "--viewer.quit-on-train-completion", "True"]
+        if checkpoint:
+            # Nerfstudio load-dir points at the directory containing model checkpoints.
+            cmd.extend(["--load-dir", str(checkpoint.parent)])
+        cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
+        run_logged(cmd, telemetry, "train", total=args.iterations,
+                   starting=checkpoint_step(checkpoint))
+    config_candidates = list(output.rglob("config.yml"))
+    if not config_candidates:
+        raise RuntimeError(f"No training config found in {output}")
+    config = max(config_candidates, key=lambda x: x.stat().st_mtime)
+    telemetry.update(config=str(config))
+    if args.export:
+        export_dir = root / "09_web_export" / output.name
+        export_dir.mkdir(parents=True, exist_ok=True)
+        run_logged(["ns-export", "gaussian-splat", "--load-config", str(config),
+                    "--output-dir", str(export_dir)], telemetry, "export")
+        files = list(export_dir.rglob("*.ply"))
+        if not files:
+            raise RuntimeError(f"Exporter succeeded but no PLY found in {export_dir}")
+        telemetry.note(f"PLY={max(files, key=lambda p: p.stat().st_mtime)}")
+    telemetry.update(status="completed", stage="completed", eta_seconds=0)
+    telemetry.note("SUCCESS — approved preprocessing and geometry were reused.")
+    telemetry.sync_log()
+
+
+if __name__ == "__main__":
+    main()
