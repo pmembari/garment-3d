@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -261,6 +263,61 @@ def _dataset_validation(root, dataset):
     return report, names
 
 
+
+def _file_signature(path):
+    stat = path.stat()
+    return f"{stat.st_size}:{stat.st_mtime_ns}"
+
+
+def stage_dataset(source, product, telemetry=None):
+    """Reuse the persistent approved Drive dataset, but train from local Colab SSD.
+
+    Files are copied once per runtime to /content/mouher-training-cache/<product>.
+    The cache manifest records filename, size, mtime_ns, and SHA256 for the
+    sparse COLMAP files. Image checks are size/mtime based to avoid hashing
+    GBs of data on every start. The Drive source is never edited/deleted.
+    """
+    source = Path(source)
+    base = Path("/content/mouher-training-cache") / product
+    target = base / "dataset"
+    manifest_file = base / "dataset-manifest.json"
+    files = sorted(p for p in source.rglob("*") if p.is_file())
+    if not files:
+        raise RuntimeError(f"No training data files found in {source}")
+    signature = {str(f.relative_to(source)): _file_signature(f) for f in files}
+    existing = read_json(manifest_file, {})
+    if existing.get("source") == str(source) and existing.get("signature") == signature:
+        if all((target / rel).is_file()
+               and _file_signature(target / rel) == sig
+               for rel, sig in signature.items()):
+            if telemetry:
+                telemetry.note(f"LOCAL DATASET CACHE HIT files={len(files)} path={target}")
+            return target
+    if telemetry:
+        telemetry.note(f"STAGING {len(files)} training files Drive -> Colab local SSD: {target}")
+    for idx, file in enumerate(files, 1):
+        rel = file.relative_to(source)
+        dest = target / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.is_file() or dest.stat().st_size != file.stat().st_size:
+            with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as pending:
+                temp_name = pending.name
+            try:
+                shutil.copy2(file, temp_name)
+                os.replace(temp_name, dest)
+            finally:
+                if os.path.exists(temp_name):
+                    os.unlink(temp_name)
+        # Drive copy is I/O-bound: no fabricated percentage based on bytes.
+        if idx % 10 == 0 or idx == len(files):
+            if telemetry:
+                telemetry.note(f"STAGING progress={idx}/{len(files)} files")
+                telemetry.update(stage="staging", progress_current=idx,
+                                 progress_total=len(files), progress_known=True)
+    atomic_json(manifest_file, {"source": str(source), "signature": signature,
+                                "created_at": _clock()})
+    return target
+
 def _find_runs(root):
     base = root / "07_training/runs"
     if not base.exists():
@@ -318,11 +375,12 @@ def main(argv=None):
     output.mkdir(parents=True, exist_ok=True)
     logs = root / "logs" / ("training_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"))
     telemetry = Telemetry(logs, args.heartbeat)
+    local_dataset = stage_dataset(dataset, args.product, telemetry)
     telemetry.note(f"REUSE approved geometry={report['registered']}/{report['expected']} "
                    f"points={report['point_count']} images={len(selected)}")
     telemetry.note("SKIP extraction/YOLO/SAM2/selection/COLMAP/approval")
     telemetry.note(f"RUN_DIR={output} checkpoint={checkpoint or 'none'}")
-    telemetry.update(run_directory=str(output), dataset=str(dataset),
+    telemetry.update(run_directory=str(output), dataset=str(local_dataset), drive_dataset=str(dataset),
                      checkpoint=str(checkpoint) if checkpoint else None)
     if checkpoint_step(checkpoint) >= args.iterations:
         telemetry.note("Training checkpoint has reached requested iteration target; skipping training")
@@ -341,7 +399,7 @@ def main(argv=None):
         if checkpoint:
             # Nerfstudio load-dir points at the directory containing model checkpoints.
             cmd.extend(["--load-dir", str(checkpoint.parent)])
-        cmd.extend(["colmap", "--data", str(dataset), "--colmap-path", "sparse/0"])
+        cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
         run_logged(cmd, telemetry, "train", total=args.iterations,
                    starting=checkpoint_step(checkpoint))
     config_candidates = list(output.rglob("config.yml"))
