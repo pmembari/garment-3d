@@ -532,11 +532,13 @@ def main(argv=None):
             # Nerfstudio load-dir points at the directory containing model checkpoints.
             cmd.extend(["--load-dir", str(checkpoint.parent)])
         if args.foreground_v3:
-            # Keep camera coordinates unchanged. Nerfstudio ColmapDataParser accepts
-            # masks_path; mask file stems are the original JPEG stems.
-            cmd.extend(["--pipeline.datamanager.dataparser.masks-path", "masks"])
+            # Splatfacto masks its L1 and SSIM losses using batch["mask"].
+            # Model-level options precede the dataparser subcommand.
             cmd.extend(["--pipeline.model.background-color", "black"])
         cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
+        if args.foreground_v3:
+            # ColmapDataParserConfig.masks_path, not a method-level flag.
+            cmd.extend(["--masks-path", "masks"])
         run_logged(cmd, telemetry, "train", total=args.iterations,
                    starting=checkpoint_step(checkpoint))
     config_candidates = list(output.rglob("config.yml"))
