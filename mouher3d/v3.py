@@ -138,16 +138,16 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
     for filename in ("cameras.bin", "images.bin", "points3D.bin"):
         if not (model / filename).is_file():
             raise FileNotFoundError(model / filename)
-    face_mesh = None
-    if use_face:
-        try:
-            import mediapipe as mp
-            face_mesh = mp.solutions.face_mesh.FaceMesh(
-                static_image_mode=True, max_num_faces=1, refine_landmarks=True,
-                min_detection_confidence=0.5)
-            print("FACE: MediaPipe enabled (CPU)", flush=True)
-        except (ImportError, AttributeError) as err:
-            print(f"FACE: MediaPipe unavailable, using masks only: {err}", flush=True)
+    # Landmarks are computed in an isolated CPU environment to avoid the
+    # protobuf version conflict with the pinned Nerfstudio dependencies.
+    face_report = read_json(dst / "08_evaluation/face_landmarks.json", {})
+    if use_face and (
+        face_report.get("source") != str(src)
+        or face_report.get("selected") != selected
+        or len(face_report.get("frames", {})) != len(selected)
+    ):
+        raise RuntimeError("Missing or stale face QA. Run scripts/face_qa_v3.sh first")
+    face_results = face_report.get("frames", {}) if use_face else {}
     records = []
     dst.mkdir(parents=True, exist_ok=True)
     data = dst / "07_training/dataset"
@@ -170,62 +170,61 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
     if not brightness:
         raise RuntimeError("No valid foreground brightness samples")
     reference_luma = float(np.median(brightness))
-    try:
-        for i, name in enumerate(names, 1):
-            raw = src / "05_export/input" / name
-            mask_path = src / "05_export/masks" / (name + ".png")
-            image = cv2.imread(str(raw), cv2.IMREAD_COLOR)
-            mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-            if image is None or mask is None or image.shape[:2] != mask.shape[:2]:
-                raise RuntimeError(f"Image/mask missing or wrong dimensions: {name}")
-            alpha = refine_alpha(mask, edge_px=edge_px)
-            face = face_quality(image, face_mesh)
-            eye_boxes = face.pop("_eye_boxes", [])
-            # Reject unreliable eye observations only, retaining the garment.
-            skip_eyes = bool(face["face_visible"] and (
-                (face["eye_open"] is not None and face["eye_open"] < 0.13)
-                or (face["face_sharpness"] is not None and face["face_sharpness"] < 30)))
-            # Binary masks are required by the Nerfstudio full-frame loader.
-            valid = (alpha >= 128).astype("uint8") * 255
-            if skip_eyes:
-                for x1, y1, x2, y2 in eye_boxes:
-                    cv2.ellipse(valid,
-                                ((x1+x2)//2, (y1+y2)//2),
-                                (max(1,(x2-x1)//2), max(1,(y2-y1)//2)),
-                                0, 0, 360, 0, -1)
-            sharp = float(cv2.Laplacian(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
-            covered = float(np.mean(valid >= 128))
-            if covered < 0.02 or covered > 0.97:
-                raise RuntimeError(f"Implausible subject mask for {name}: {covered:.3f}")
-            # Never crop or rescale: COLMAP cameras remain mathematically valid.
-            # Black RGB outside the mask, and provide mask separately for zero loss.
-            foreground = image.copy()
-            # Small exposure-only correction keeps garment hues/logos intact;
-            # never amplify by more than 6%.
-            hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-            inside = alpha >= 200
-            current_luma = float(np.median(hsv[:, :, 2][inside])) if inside.any() else reference_luma
-            gain = float(np.clip(reference_luma/max(current_luma, 1), 0.94, 1.06))
-            foreground = np.clip(image.astype(np.float32)*gain, 0, 255).astype("uint8")
-            foreground[valid == 0] = 0
-            ok, jpg = cv2.imencode(".jpg", foreground, [cv2.IMWRITE_JPEG_QUALITY, 96])
-            if not ok:
-                raise RuntimeError(f"Failed encoding {name}")
-            (data_images / name).write_bytes(jpg.tobytes())
-            # Nerfstudio looks up masks with the *same* image filename, and
-            # cv2 RGB-aware loaders can read grayscale encoded PNG with .png.
-            mask_name = Path(name).with_suffix(".png").name
-            if not cv2.imwrite(str(data_masks / mask_name), valid):
-                raise RuntimeError(f"Failed writing mask {name}")
-            records.append({"index": i-1, "file": name, "sharpness": round(sharp, 2),
-                            "coverage": round(covered, 4), "exposure_gain": round(gain, 4),
-                            "eyes_suppressed": skip_eyes, **face})
-            if i % 10 == 0 or i == len(names):
-                print(f"V3 foreground {i}/{len(names)} | face visible={sum(r['face_visible'] for r in records)}",
-                      flush=True)
-    finally:
-        if face_mesh is not None:
-            face_mesh.close()
+    for i, name in enumerate(names, 1):
+        raw = src / "05_export/input" / name
+        mask_path = src / "05_export/masks" / (name + ".png")
+        image = cv2.imread(str(raw), cv2.IMREAD_COLOR)
+        mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
+        if image is None or mask is None or image.shape[:2] != mask.shape[:2]:
+            raise RuntimeError(f"Image/mask missing or wrong dimensions: {name}")
+        alpha = refine_alpha(mask, edge_px=edge_px)
+        face = dict(face_results.get(name, {
+            "face_visible": False, "face_quality": 1.0,
+            "eye_open": None, "face_sharpness": None
+        }))
+        eye_boxes = face.pop("_eye_boxes", [])
+        # Reject unreliable eye observations only, retaining the garment.
+        skip_eyes = bool(face["face_visible"] and (
+            (face["eye_open"] is not None and face["eye_open"] < 0.13)
+            or (face["face_sharpness"] is not None and face["face_sharpness"] < 30)))
+        # Binary masks are required by the Nerfstudio full-frame loader.
+        valid = (alpha >= 128).astype("uint8") * 255
+        if skip_eyes:
+            for x1, y1, x2, y2 in eye_boxes:
+                cv2.ellipse(valid,
+                            ((x1+x2)//2, (y1+y2)//2),
+                            (max(1,(x2-x1)//2), max(1,(y2-y1)//2)),
+                            0, 0, 360, 0, -1)
+        sharp = float(cv2.Laplacian(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+        covered = float(np.mean(valid >= 128))
+        if covered < 0.02 or covered > 0.97:
+            raise RuntimeError(f"Implausible subject mask for {name}: {covered:.3f}")
+        # Never crop or rescale: COLMAP cameras remain mathematically valid.
+        # Black RGB outside the mask, and provide mask separately for zero loss.
+        foreground = image.copy()
+        # Small exposure-only correction keeps garment hues/logos intact;
+        # never amplify by more than 6%.
+        hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+        inside = alpha >= 200
+        current_luma = float(np.median(hsv[:, :, 2][inside])) if inside.any() else reference_luma
+        gain = float(np.clip(reference_luma/max(current_luma, 1), 0.94, 1.06))
+        foreground = np.clip(image.astype(np.float32)*gain, 0, 255).astype("uint8")
+        foreground[valid == 0] = 0
+        ok, jpg = cv2.imencode(".jpg", foreground, [cv2.IMWRITE_JPEG_QUALITY, 96])
+        if not ok:
+            raise RuntimeError(f"Failed encoding {name}")
+        (data_images / name).write_bytes(jpg.tobytes())
+        # Nerfstudio looks up masks with the *same* image filename, and
+        # cv2 RGB-aware loaders can read grayscale encoded PNG with .png.
+        mask_name = Path(name).with_suffix(".png").name
+        if not cv2.imwrite(str(data_masks / mask_name), valid):
+            raise RuntimeError(f"Failed writing mask {name}")
+        records.append({"index": i-1, "file": name, "sharpness": round(sharp, 2),
+                        "coverage": round(covered, 4), "exposure_gain": round(gain, 4),
+                        "eyes_suppressed": skip_eyes, **face})
+        if i % 10 == 0 or i == len(names):
+            print(f"V3 foreground {i}/{len(names)} | face visible={sum(r['face_visible'] for r in records)}",
+                  flush=True)
     for filename in ("cameras.bin", "images.bin", "points3D.bin"):
         shutil.copy2(model / filename, data_sparse / filename)
     with (dst / "08_evaluation/face_quality.csv").open("w", newline="") as stream:
