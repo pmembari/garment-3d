@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from mouher3d.training import (
-    checkpoint_step, latest_checkpoint, parse_build, parse_step, stage_dataset
+    checkpoint_step, latest_checkpoint, parse_build, parse_step, stage_dataset, compiler_progress
 )
 
 
@@ -31,6 +31,22 @@ class TrainingTests(unittest.TestCase):
             (base / "step-000006000.ckpt").touch()  # incomplete
             last = latest_checkpoint(base)
             self.assertEqual(checkpoint_step(last), 5000)
+
+    def test_ninja_artifact_progress(self):
+        with tempfile.TemporaryDirectory() as d:
+            build = Path(d)
+            (build / "build.ninja").write_text(
+                "build first.cuda.o: compile source.cu\n"
+                "build second.cuda.o: compile second.cu\n"
+                "build gsplat_cuda.so: link first.cuda.o second.cuda.o\n"
+            )
+            self.assertEqual(compiler_progress(build), (0, 3))
+            (build / "first.cuda.o").write_bytes(b"ok")
+            self.assertEqual(compiler_progress(build), (1, 3))
+            (build / ".ninja_log").write_text(
+                "# ninja log v5\n1\t2\t3\tsecond.cuda.o\tsha\n"
+            )
+            self.assertEqual(compiler_progress(build), (2, 3))
 
     def test_drive_dataset_local_cache(self):
         with tempfile.TemporaryDirectory() as d:
