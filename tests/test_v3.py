@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mouher3d.v3 import padded_box, select_temporal, refine_alpha, face_quality
+from mouher3d.v3 import padded_box, select_temporal, refine_alpha, face_quality, prepare
+from mouher3d.core import atomic_json
 
 
 class V3Tests(unittest.TestCase):
@@ -32,6 +33,54 @@ class V3Tests(unittest.TestCase):
         self.assertEqual(refine_alpha(a).shape, a.shape)
         self.assertEqual(int(refine_alpha(a)[10, 10]), 255)
         self.assertEqual(int(refine_alpha(a)[0, 0]), 0)
+
+    def test_isolated_v3_dataset_preserves_poses_and_masks_blinks(self):
+        try:
+            import cv2
+            import numpy as np
+        except ImportError:
+            self.skipTest("OpenCV / numpy optional")
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            src, dst = base / "v2", base / "v3"
+            for part in ("04_selection", "05_export/input", "05_export/masks",
+                         "06_geometry/sparse/0"):
+                (src / part).mkdir(parents=True)
+            name = "000001.jpg"
+            picture = np.full((32, 24, 3), (25, 120, 45), dtype=np.uint8)
+            mask = np.zeros((32, 24), dtype=np.uint8)
+            mask[4:29, 4:20] = 255
+            cv2.imwrite(str(src / "05_export/input" / name), picture)
+            cv2.imwrite(str(src / "05_export/masks" / (name + ".png")), mask)
+            atomic_json(src / "04_selection/selected.json", {"selected": [name]})
+            atomic_json(src / "06_geometry/validation.json",
+                        {"key": "approved-poses", "passes_numeric_gate": True})
+            atomic_json(src / "06_geometry/approval.json",
+                        {"geometry_key": "approved-poses", "approved": True})
+            for filename in ("cameras.bin", "images.bin", "points3D.bin"):
+                (src / "06_geometry/sparse/0" / filename).write_bytes(b"geometry")
+            atomic_json(dst / "08_evaluation/face_landmarks.json", {
+                "source": str(src), "selected": [name], "frames": {
+                    name: {"face_visible": True, "face_quality": 0.1,
+                           "eye_open": 0.08, "face_sharpness": 100.0,
+                           "_eye_boxes": [[8, 7, 14, 11]]}
+                }
+            })
+            result = prepare(src, dst, target=1, use_face=True)
+            self.assertEqual(result["image_count"], 1)
+            self.assertEqual(result["eyes_suppressed_frames"], 1)
+            saved_mask = cv2.imread(str(dst / "07_training/dataset/masks/000001.png"), 0)
+            saved_rgb = cv2.imread(str(dst / "07_training/dataset/images/000001.jpg"))
+            self.assertEqual(saved_rgb.shape, picture.shape)
+            self.assertEqual(saved_mask[9, 11], 0)
+            self.assertEqual(saved_mask[20, 10], 255)
+            self.assertEqual(saved_mask[0, 0], 0)
+            self.assertEqual(
+                (dst / "07_training/dataset/sparse/0/images.bin").read_bytes(),
+                b"geometry")
+            self.assertEqual(
+                cv2.imread(str(src / "05_export/input" / name)).shape,
+                picture.shape)
 
     def test_face_no_detector(self):
         try:
