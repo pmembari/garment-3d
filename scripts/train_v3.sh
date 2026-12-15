@@ -17,4 +17,6 @@ echo "[V3 2/4] Build foreground-only RGB/mask dataset; preserve original cameras
 "$P" -u -m mouher3d.v3 --source "$SOURCE" --product "$PRODUCT"
 echo "[V3 3/4] Verify mask-aware settings and train with existing prebuilt CUDA"
 "$P" -u -m mouher3d.training --product "$PRODUCT" --iterations 7000 --max-jobs 2 --heartbeat 15 --export --foreground-v3
-echo "[V3 4/4] Export completed to 09_web_export of $PRODUCT"
+echo "[V3 4/4] Preserve original PLY and generate conservative isolated-splat cleanup"
+"$P" -u -m mouher3d.refinement --product "$PRODUCT"
+echo "V3 DONE: original PLY, cleaned PLY, face-quality CSV and cleanup QA on Drive."
