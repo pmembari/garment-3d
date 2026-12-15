@@ -18,6 +18,8 @@ def get_args():
     parser.add_argument("--sam-weights", type=Path, default=None)
     parser.add_argument("--reject", default="", help="Comma-separated frame indices")
     parser.add_argument("--manual-boxes", type=Path, default=None)
+    parser.add_argument("--box-padding", type=float, default=0.0, help="Expand YOLO detection for SAM2 (V3)")
+    parser.add_argument("--smart-select", action="store_true", help="Silhouette and sharpness quality in temporal bins (V3)")
     parser.add_argument("--iterations", type=int, default=7000)
     parser.add_argument("--max-jobs", type=int, default=3, help="CUDA compilation parallel jobs")
     parser.add_argument("--heartbeat", type=int, default=15, help="Telemetry interval in seconds")
@@ -59,11 +61,11 @@ def main():
         frames = extract(ws)
         weights = args.sam_weights or ws.root / "checkpoints" / "sam2.1_hiera_small.pt"
         boxes = read_json(args.manual_boxes, {}) if args.manual_boxes else {}
-        segment(ws, frames, weights, manual_boxes=boxes)
+        segment(ws, frames, weights, manual_boxes=boxes, box_padding=args.box_padding)
     elif args.stage == "select":
         frames = extract(ws)
         rejected = [int(x) for x in args.reject.split(",") if x.strip()]
-        selected = score_select_export(ws, frames, reject=rejected)
+        selected = score_select_export(ws, frames, reject=rejected, smart=args.smart_select)
         print(f"Selected {len(selected)} frames")
     elif args.stage == "geometry":
         from .geometry import reconstruct
