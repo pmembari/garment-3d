@@ -21,6 +21,11 @@ from pathlib import Path
 
 from .core import atomic_json, read_json
 
+try:
+    from tqdm.auto import tqdm
+except ImportError:
+    tqdm = None
+
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 BUILD = re.compile(r"\[\s*(\d+)\s*/\s*(\d+)\s*\]")
 STEP = re.compile(r"(?<!\d)(\d{1,9})\s*\(\s*(?:\d+(?:\.\d+)?)\s*%\s*\)")
@@ -79,6 +84,9 @@ class Telemetry:
         self.base = Path(base)
         self.base.mkdir(parents=True, exist_ok=True)
         self.log_path = self.base / "training.log"
+        self.local_log_path = Path("/content/mouher-training-cache/telemetry") / self.base.name / "training.log"
+        self.local_log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.synced_bytes = 0
         self.events_path = self.base / "events.jsonl"
         self.status_path = self.base / "status.json"
         self.interval = max(3, heartbeat_seconds)
@@ -104,9 +112,20 @@ class Telemetry:
         return record
 
     def write(self, text):
-        with self.lock, self.log_path.open("a", encoding="utf-8") as f:
+        # Avoid thousands of tiny writes to Google Drive FUSE during training.
+        with self.lock, self.local_log_path.open("a", encoding="utf-8") as f:
             f.write(text)
         print(text, end="", flush=True)
+
+    def sync_log(self):
+        with self.lock:
+            with self.local_log_path.open("rb") as src:
+                src.seek(self.synced_bytes)
+                data = src.read()
+            if data:
+                with self.log_path.open("ab") as dst:
+                    dst.write(data)
+                self.synced_bytes += len(data)
 
     def note(self, message):
         self.write(f"[{_clock()}] {message}\n")
@@ -158,6 +177,12 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                                env=variables, start_new_session=True,
                                errors="replace")
     progress_lock = threading.Lock()
+    bar = None
+    if tqdm is not None:
+        bar = tqdm(total=total, initial=starting if total else 0,
+                   desc=f"Mouher {stage}", unit="iter" if stage == "train" else "job",
+                   dynamic_ncols=True, mininterval=1, leave=True, file=sys.stderr)
+    last_persist = started
 
 
     def heartbeat():
@@ -188,6 +213,9 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                     except (OSError, subprocess.SubprocessError):
                         snapshot["compiler_workers"] = {}
                 telemetry.update(**snapshot)
+                telemetry.sync_log()
+                if bar is not None and total is not None:
+                    bar.set_postfix_str(f"GPU={snapshot.get('gpu_util_pct','?')}% VRAM={snapshot.get('gpu_vram_mib','?')}MiB", refresh=False)
                 gauge = (f"{done}/{total} ({done*100/total:.1f}%)" if known and total else
                          "unknown (no machine-readable counter)")
                 telemetry.note(f"HEARTBEAT {stage} elapsed={_duration(elapsed)} progress={gauge} "
@@ -207,20 +235,32 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
             found = parse_build(clean) if stage == "compile" else None
             step = parse_step(clean, total) if stage == "train" and total else None
             with progress_lock:
+                now = time.monotonic()
                 if found:
                     count, maximum = found
                     if maximum and (total != maximum or count >= last_progress):
                         last_progress = count
                         last_advance = time.monotonic()
                         total = maximum
-                        telemetry.update(progress_current=count, progress_total=maximum,
-                                         progress_known=True)
-                        telemetry.event("progress", stage=stage, current=count, total=maximum)
+                        if bar is not None:
+                            bar.total = maximum
+                            bar.n = count
+                            bar.refresh()
+                        if now - last_persist >= 5 or count == maximum:
+                            telemetry.update(progress_current=count, progress_total=maximum,
+                                             progress_known=True)
+                            telemetry.event("progress", stage=stage, current=count, total=maximum)
+                            last_persist = now
                 elif step is not None and step > last_progress:
                     last_progress = step
                     last_advance = time.monotonic()
-                    telemetry.update(progress_current=step)
-                    telemetry.event("progress", stage=stage, current=step, total=total)
+                    if bar is not None:
+                        bar.n = step
+                        bar.refresh()
+                    if now - last_persist >= 5 or step == total:
+                        telemetry.update(progress_current=step)
+                        telemetry.event("progress", stage=stage, current=step, total=total)
+                        last_persist = now
         code = process.wait()
     except KeyboardInterrupt:
         telemetry.note(f"INTERRUPT {stage}; terminating child process group")
@@ -236,12 +276,16 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
             except ProcessLookupError:
                 pass
             process.wait()
+        telemetry.sync_log()
         telemetry.update(status="interrupted")
         telemetry.event("interrupted", stage=stage)
         raise
     finally:
         stop.set()
         watcher.join(timeout=telemetry.interval + 6)
+        telemetry.sync_log()
+        if bar is not None:
+            bar.close()
     if code != 0:
         telemetry.update(status="failed", exit_code=code, stage=stage)
         telemetry.event("failed", stage=stage, exit_code=code)
@@ -250,6 +294,7 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                      eta_seconds=0, progress_current=total if stage == "train" and total else last_progress)
     telemetry.event("completed", stage=stage, seconds=round(time.monotonic()-started, 1))
     telemetry.note(f"DONE {stage} in {_duration(time.monotonic()-started)}")
+    telemetry.sync_log()
 
 
 def _dataset_validation(root, dataset):
@@ -414,7 +459,7 @@ def main(argv=None):
             "print('GSPLAT CUDA READY', flush=True)\n"
         ]
         run_logged(compile_cmd, telemetry, "compile",
-                   env={"NINJA_STATUS": "[%f/%t] "})
+                   env={"NINJA_STATUS": "[%f/%t] ", "VERBOSE": "1"})
         cmd = ["ns-train", "splatfacto", "--max-num-iterations", str(args.iterations),
                "--steps-per-save", "500", "--output-dir", str(output),
                "--viewer.quit-on-train-completion", "True"]
@@ -440,6 +485,7 @@ def main(argv=None):
         telemetry.note(f"PLY={max(files, key=lambda p: p.stat().st_mtime)}")
     telemetry.update(status="completed", stage="completed", eta_seconds=0)
     telemetry.note("SUCCESS — approved preprocessing and geometry were reused.")
+    telemetry.sync_log()
 
 
 if __name__ == "__main__":
