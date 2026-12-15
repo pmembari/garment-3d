@@ -79,8 +79,20 @@ def face_quality(image, detector=None):
     # Tolerant thresholds; only downweight suspect frames, never hallucinate eyes.
     eye_factor = max(0.05, min(1.0, (openness-0.09)/0.10))
     sharp_factor = max(0.05, min(1.0, sharp/90.0))
+    # Eye ROIs are only used to suppress unreliable blink/blur evidence.
+    # We never synthesize or retouch a person's eyes.
+    eye_boxes = []
+    for eye_ids in ((33, 133, 159, 145, 158, 153), (362, 263, 386, 374, 385, 380)):
+        pts = [marks[j] for j in eye_ids]
+        min_x, max_x = min(p.x for p in pts)*w, max(p.x for p in pts)*w
+        min_y, max_y = min(p.y for p in pts)*h, max(p.y for p in pts)*h
+        extra_x = max(3, (max_x-min_x)*0.25)
+        extra_y = max(3, (max_y-min_y)*0.6)
+        eye_boxes.append((max(0, int(min_x-extra_x)), max(0, int(min_y-extra_y)),
+                          min(w, math.ceil(max_x+extra_x)), min(h, math.ceil(max_y+extra_y))))
     return {"face_visible": True, "face_quality": round(eye_factor*sharp_factor, 4),
-            "eye_open": round(openness, 4), "face_sharpness": round(sharp, 1)}
+            "eye_open": round(openness, 4), "face_sharpness": round(sharp, 1),
+            "_eye_boxes": eye_boxes}
 
 
 def select_temporal(rows, target):
@@ -117,6 +129,9 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
         raise RuntimeError("V2 geometry not approved")
     if not reuse_v2_pose:
         raise NotImplementedError("More camera views require a separate reapproved COLMAP run")
+    if target > len(selected):
+        print(f"V3: requested {target} views, but only {len(selected)} have approved poses; "
+              "reusing those poses. Use dense reconstruction for more views.", flush=True)
     # Selected image identifiers cannot change when reusing the existing poses.
     names = selected[:]
     model = src / "06_geometry/sparse/0"
@@ -141,6 +156,20 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
     data_sparse = data / "sparse/0"
     for folder in (data_images, data_masks, data_sparse, dst / "previews", dst / "08_evaluation"):
         folder.mkdir(parents=True, exist_ok=True)
+    # Read source once to estimate a conservative global luma reference.
+    brightness = []
+    for name in names:
+        source_img = cv2.imread(str(src / "05_export/input" / name))
+        source_mask = cv2.imread(str(src / "05_export/masks" / (name + ".png")), 0)
+        if source_img is None or source_mask is None:
+            raise RuntimeError(f"Missing foreground source {name}")
+        hsv = cv2.cvtColor(source_img, cv2.COLOR_BGR2HSV)
+        valid = source_mask > 200
+        if valid.any():
+            brightness.append(float(np.median(hsv[:, :, 2][valid])))
+    if not brightness:
+        raise RuntimeError("No valid foreground brightness samples")
+    reference_luma = float(np.median(brightness))
     try:
         for i, name in enumerate(names, 1):
             raw = src / "05_export/input" / name
@@ -151,14 +180,34 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
                 raise RuntimeError(f"Image/mask missing or wrong dimensions: {name}")
             alpha = refine_alpha(mask, edge_px=edge_px)
             face = face_quality(image, face_mesh)
+            eye_boxes = face.pop("_eye_boxes", [])
+            # Reject unreliable eye observations only, retaining the garment.
+            skip_eyes = bool(face["face_visible"] and (
+                (face["eye_open"] is not None and face["eye_open"] < 0.13)
+                or (face["face_sharpness"] is not None and face["face_sharpness"] < 30)))
+            # Binary masks are required by the Nerfstudio full-frame loader.
+            valid = (alpha >= 128).astype("uint8") * 255
+            if skip_eyes:
+                for x1, y1, x2, y2 in eye_boxes:
+                    cv2.ellipse(valid,
+                                ((x1+x2)//2, (y1+y2)//2),
+                                (max(1,(x2-x1)//2), max(1,(y2-y1)//2)),
+                                0, 0, 360, 0, -1)
             sharp = float(cv2.Laplacian(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
-            covered = float(np.mean(alpha >= 128))
+            covered = float(np.mean(valid >= 128))
             if covered < 0.02 or covered > 0.97:
                 raise RuntimeError(f"Implausible subject mask for {name}: {covered:.3f}")
             # Never crop or rescale: COLMAP cameras remain mathematically valid.
             # Black RGB outside the mask, and provide mask separately for zero loss.
             foreground = image.copy()
-            foreground[alpha < 128] = 0
+            # Small exposure-only correction keeps garment hues/logos intact;
+            # never amplify by more than 6%.
+            hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+            inside = alpha >= 200
+            current_luma = float(np.median(hsv[:, :, 2][inside])) if inside.any() else reference_luma
+            gain = float(np.clip(reference_luma/max(current_luma, 1), 0.94, 1.06))
+            foreground = np.clip(image.astype(np.float32)*gain, 0, 255).astype("uint8")
+            foreground[valid == 0] = 0
             ok, jpg = cv2.imencode(".jpg", foreground, [cv2.IMWRITE_JPEG_QUALITY, 96])
             if not ok:
                 raise RuntimeError(f"Failed encoding {name}")
@@ -166,10 +215,11 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
             # Nerfstudio looks up masks with the *same* image filename, and
             # cv2 RGB-aware loaders can read grayscale encoded PNG with .png.
             mask_name = Path(name).with_suffix(".png").name
-            if not cv2.imwrite(str(data_masks / mask_name), alpha):
+            if not cv2.imwrite(str(data_masks / mask_name), valid):
                 raise RuntimeError(f"Failed writing mask {name}")
             records.append({"index": i-1, "file": name, "sharpness": round(sharp, 2),
-                            "coverage": round(covered, 4), **face})
+                            "coverage": round(covered, 4), "exposure_gain": round(gain, 4),
+                            "eyes_suppressed": skip_eyes, **face})
             if i % 10 == 0 or i == len(names):
                 print(f"V3 foreground {i}/{len(names)} | face visible={sum(r['face_visible'] for r in records)}",
                       flush=True)
@@ -183,13 +233,16 @@ def prepare(src, dst, target=96, edge_px=2, use_face=True, reuse_v2_pose=True):
         writer.writeheader()
         writer.writerows(records)
     meta = {"source_product": src.name, "selected": names, "image_count": len(names),
+            "eyes_suppressed_frames": sum(r["eyes_suppressed"] for r in records),
+            "reference_luma": round(reference_luma, 2),
             "mask_count": len(names), "face_visible": sum(r["face_visible"] for r in records),
             "geometry_key": validation["key"], "reuse_v2_poses": True,
             "data_format": "full-frame foreground RGB + grayscale masks, no crop",
             "notes": [
                 "No virtual camera angles were generated.",
                 "Additional real frames require a fresh COLMAP model and approval.",
-                "Face landmarks are diagnostic, not yet a custom weighted loss."
+                "Blink/blur eye pixels are omitted from ordinary masked loss; no custom weighted loss.",
+                "Exposure correction is capped to plus or minus six percent."
             ]}
     atomic_json(dst / "07_training/v3_manifest.json", meta)
     atomic_json(dst / "04_selection/selected.json",
