@@ -106,6 +106,8 @@ environment, computes face/eye landmarks once and caches the result on Drive,
 prepares foreground-only black-background JPEGs and **binary masks** at the
 **original image resolution** (no cropping, preserving COLMAP intrinsics),
 and runs Splatfacto using `colmap --masks-path masks` with precompiled gsplat.
+After export, a conservative CPU-only PLY cleanup creates `splat_clean.ply`
+and an isolated-splat QA report without touching the original `splat.ply`.
 The eye QA removes only unreliable blinking, blur, or temporally anomalous
 eye **pixels** from mask supervision; useful garment pixels in those frames
 remain. The original face is never retouched, beautified, or synthesized.
