@@ -166,12 +166,12 @@ def compiler_progress(build_dir):
     if not ninja.is_file():
         return None
     text = ninja.read_text(errors="replace")
-    # Include object and final shared-library targets; parse rules from build.ninja.
+    # Count actual Ninja output targets; timestamps alone do not prove completion.
     paths = []
     for line in text.splitlines():
         if line.startswith("build ") and ":" in line:
             targets = line[6:].split(":", 1)[0].split()
-            paths.extend(t for t in targets if t.endswith((".o", ".so")))
+            paths.extend(t for t in targets if t.endswith((".o", ".so")) and "$" not in t)
     if not paths:
         return None
     # Ninja may not flush the ledger until a command completes.
