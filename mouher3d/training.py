@@ -159,6 +159,7 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                                errors="replace")
     progress_lock = threading.Lock()
 
+
     def heartbeat():
         while not stop.wait(telemetry.interval):
             with progress_lock:
@@ -174,13 +175,26 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                             "eta_seconds": round(estimated, 1) if estimated is not None else None,
                             "seconds_since_progress": round(time.monotonic() - last_advance, 1),
                             **gpu_stats(), **ram_stats()}
+                if stage == "compile":
+                    # Observe compiler workers rather than inventing a percent.
+                    try:
+                        compiler_out = subprocess.check_output(
+                            ["ps", "-eo", "comm="], text=True, timeout=4)
+                        workers = ("nvcc", "ptxas", "cicc", "cc1plus", "ninja")
+                        snapshot["compiler_workers"] = {
+                            worker: sum(1 for line in compiler_out.splitlines()
+                                        if line.strip() == worker) for worker in workers
+                        }
+                    except (OSError, subprocess.SubprocessError):
+                        snapshot["compiler_workers"] = {}
                 telemetry.update(**snapshot)
                 gauge = (f"{done}/{total} ({done*100/total:.1f}%)" if known and total else
                          "unknown (no machine-readable counter)")
                 telemetry.note(f"HEARTBEAT {stage} elapsed={_duration(elapsed)} progress={gauge} "
                                f"ETA={_duration(estimated)} gpu={snapshot.get('gpu_util_pct','?')}% "
                                f"vram={snapshot.get('gpu_vram_mib','?')}MiB "
-                               f"ram_available={snapshot.get('ram_available_mib','?')}MiB")
+                               f"ram_available={snapshot.get('ram_available_mib','?')}MiB "
+                               f"compiler_workers={snapshot.get('compiler_workers',{})}")
     watcher = threading.Thread(target=heartbeat, daemon=True)
     watcher.start()
     code = None
@@ -269,7 +283,7 @@ def _file_signature(path):
     return f"{stat.st_size}:{stat.st_mtime_ns}"
 
 
-def stage_dataset(source, product, telemetry=None):
+def stage_dataset(source, product, telemetry=None, cache_root=None):
     """Reuse the persistent approved Drive dataset, but train from local Colab SSD.
 
     Files are copied once per runtime to /content/mouher-training-cache/<product>.
@@ -278,7 +292,7 @@ def stage_dataset(source, product, telemetry=None):
     GBs of data on every start. The Drive source is never edited/deleted.
     """
     source = Path(source)
-    base = Path("/content/mouher-training-cache") / product
+    base = Path(cache_root or "/content/mouher-training-cache") / product
     target = base / "dataset"
     manifest_file = base / "dataset-manifest.json"
     files = sorted(p for p in source.rglob("*") if p.is_file())
@@ -389,8 +403,15 @@ def main(argv=None):
         # Explicit preflight, without deleting the torch extension cache.
         compile_cmd = [
             sys.executable, "-u", "-c",
-            "from gsplat.cuda._backend import _C; assert _C is not None; "
-            "print('GSPLAT CUDA READY', flush=True)"
+            "import torch.utils.cpp_extension as ext\n"
+            "_original = ext.load\n"
+            "def _verbose_load(*args, **kwargs):\n"
+            "    kwargs['verbose'] = True\n"
+            "    return _original(*args, **kwargs)\n"
+            "ext.load = _verbose_load\n"
+            "from gsplat.cuda._backend import _C\n"
+            "assert _C is not None\n"
+            "print('GSPLAT CUDA READY', flush=True)\n"
         ]
         run_logged(compile_cmd, telemetry, "compile",
                    env={"NINJA_STATUS": "[%f/%t] "})
