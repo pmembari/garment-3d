@@ -81,3 +81,94 @@ The approved training dataset is staged once per Colab runtime from `07_training
 ### Resume behavior
 
 The runner scans `07_training/runs` for the latest nonempty `step-*.ckpt` and passes its parent to Nerfstudio `--load-dir`. It never reruns COLMAP, detection, segmentation or selection. Saving every 500 steps means work after the latest checkpoint can be lost when interrupted. Do not stop a run during a checkpoint write. If compilation fails, the tool retains torch's cache and all Drive artifacts. `--run-dir` selects a run to search for checkpoints. Progress in the compile stage depends on Ninja emitting counters; otherwise it is explicitly unknown while heartbeat/resource telemetry continues. Training progress depends on Nerfstudio's actual emitted counters. CUDA/Torch/gsplat compilation and export remain to be verified on a live Colab T4; these changes have unit tests but are not an end-to-end GPU acceptance test.
+
+
+## V3: foreground-only masked training with face/eye QA (experimental)
+
+V3 **never overwrites successful V2**. The baseline uses the approved V2 80/80
+camera poses, 80 RGB images, and SAM2 masks, writes a new product folder
+`mouher-shirt-001-test-v3`, and trains a separate Gaussian model.
+It does not pretend that 2D augmentation creates additional 3D views.
+
+### One Colab cell — approved 80-view V3
+
+Keep the previous Drive mount, prebuilt Python 3.10 Nerfstudio environment,
+Colab GPU, and Git checkout. Run:
+
+```bash
+cd /content/garment-3d
+git pull --ff-only
+bash scripts/train_v3.sh
+```
+
+The launcher prepares a separate **CPU-only MediaPipe 0.10.21** virtual
+environment, computes face/eye landmarks once and caches the result on Drive,
+prepares foreground-only black-background JPEGs and **binary masks** at the
+**original image resolution** (no cropping, preserving COLMAP intrinsics),
+and runs Splatfacto using `colmap --masks-path masks` with precompiled gsplat.
+After export, a conservative CPU-only PLY cleanup creates `splat_clean.ply`
+and an isolated-splat QA report without touching the original `splat.ply`.
+The eye QA removes only unreliable blinking, blur, or temporally anomalous
+eye **pixels** from mask supervision; useful garment pixels in those frames
+remain. The original face is never retouched, beautified, or synthesized.
+Training masks are applied in Splatfacto's image loss; facial QA is not a
+separate neural model and not a custom region-weighted training loss.
+
+Foreground normalization changes exposure by at most 6%, without modifying
+hue directly. The original images and camera reconstructions are preserved.
+Drive outputs include
+`08_evaluation/{face_landmarks.json,face_quality.csv}`,
+`07_training/{dataset,v3_manifest.json,runs}` and `09_web_export/`.
+The training dataset is staged to Colab SSD and training/checkpoint/export
+logs are preserved on Google Drive. Repeating the launcher reuses cached
+face analysis and automatically resumes the V3 model when a checkpoint exists.
+
+**Important:** V3's baseline retains **80** real camera views. The
+`--target 96` argument is an upper preference, not permission to invent
+16 cameras. Splatfacto's foreground loss does not guarantee removal of all
+floating Gaussians or correct nonrigid body deformation, especially at eyes.
+Inspect the exported PLY and an actual rendered camera path.
+
+### Optional: ~205 real candidates, select 96 and recompute geometry
+
+Use only if you wish to spend more segmentation/COLMAP time than the safe
+80-camera baseline. This creates **new** `mouher-shirt-001-test-v3-dense`
+source data using the **actual source video**, 10 fps, 8% padded person
+detection before SAM2, silhouette-quality temporal selection, and a
+**new** masked COLMAP reconstruction:
+
+```bash
+cd /content/garment-3d
+bash scripts/prepare_dense_v3.sh
+```
+
+The new COLMAP model must pass the numeric validation gate **and be visually
+inspected and manually approved** in its own `06_geometry/approval.json`
+(with `approved: true` and `geometry_key` equal to its validation key).
+The script intentionally does **not** auto-approve it.
+After approval, execute the independent foreground/face training:
+
+```bash
+SOURCE_PRODUCT=mouher-shirt-001-test-v3-dense \
+V3_PRODUCT=mouher-shirt-001-test-v3-dense-fg \
+bash scripts/train_v3.sh
+```
+
+Dense extraction and SAM2 need the original preprocessing dependencies,
+checkpoint weights, and a GPU. COLMAP may still fail for rotating people.
+Candidate count depends on video duration; temporal bins improve time
+coverage but do **not** prove geometric angle coverage. No flips, synthetic
+viewpoint generation, strong hue shifts, or costly extra training iterations
+are introduced.
+
+### Engineering caveats
+
+- The isolated Face Mesh virtual environment is required because its Protobuf
+  requirement conflicts with Nerfstudio 1.1.5. Never pip-install it inside
+  `/content/mouher-prebuilt-py310`.
+- Face quality thresholds and the eye suppression policy are conservative
+  heuristics, not empirically validated accuracy metrics.
+- CPU unit tests validate frame/mask shape, eye masking and V2 isolation.
+  **Live T4 GPU quality and V3 end-to-end accuracy must be checked in Colab**.
+- Existing legal/licensing cautions for Ultralytics YOLO, SAM2 and other
+  libraries still apply before any commercial deployment.

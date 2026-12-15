@@ -76,7 +76,7 @@ def _get_models(workspace: Workspace, checkpoint: Path):
 
 
 def segment(workspace: Workspace, frames: list[Path], checkpoint: Path,
-            manual_boxes: dict | None = None):
+            manual_boxes: dict | None = None, box_padding: float = 0.0):
     import gc
     import cv2
     import numpy as np
@@ -84,6 +84,8 @@ def segment(workspace: Workspace, frames: list[Path], checkpoint: Path,
     from PIL import Image, ImageDraw
     w, s = workspace, workspace.settings
     manual_boxes = manual_boxes or {}
+    if not 0 <= box_padding <= 0.3:
+        raise ValueError("box_padding must be in [0, 0.3]")
     if not torch.cuda.is_available():
         raise RuntimeError("SAM 2 video predictor requires a Colab GPU")
     if not checkpoint.is_file():
@@ -96,7 +98,8 @@ def segment(workspace: Workspace, frames: list[Path], checkpoint: Path,
     if not source_key:
         raise RuntimeError("Frames stage is missing")
     version = fingerprint(source_key, file_sha256(checkpoint),
-                          s.chunk, manual_boxes, "sam2.1-chunk-v4")
+                          s.chunk, manual_boxes, "sam2.1-chunk-v4",
+                          *(["padded-box-v3", box_padding] if box_padding else []))
     for start in range(0, len(frames), s.chunk):
         group = frames[start:start + s.chunk]
         stage = f"mask_{start:06d}"
@@ -129,6 +132,10 @@ def segment(workspace: Workspace, frames: list[Path], checkpoint: Path,
                     raise RuntimeError(f"No person detected in chunk {start}; set manual box")
                 box = max(boxes, key=lambda a: (a[2] - a[0]) * (a[3] - a[1]))
             box = np.asarray(box, dtype=np.float32)
+            if box_padding:
+                from .v3 import padded_box
+                box = np.asarray(padded_box(box, original.shape[1], original.shape[0],
+                                            box_padding), dtype=np.float32)
             if box.shape != (4,):
                 raise ValueError(f"Invalid person box for {start}: {box}")
             atomic_json(detect_dir / f"{start:06d}.json", {"box": box.tolist(),
@@ -196,7 +203,7 @@ def _sharpness(frame: Path, mask: Path) -> float:
 
 
 def score_select_export(workspace: Workspace, frames: list[Path],
-                        reject: list[int] | None = None):
+                        reject: list[int] | None = None, smart: bool = False):
     from PIL import Image, ImageDraw, ImageOps
     w, s = workspace, workspace.settings
     reject = reject or []
@@ -210,7 +217,8 @@ def score_select_export(workspace: Workspace, frames: list[Path],
     if any(x.get("status") != "completed" for x in mask_stages):
         raise RuntimeError("Segmentation stage manifests missing")
     key = fingerprint([v["key"] for v in mask_stages],
-                      s.target, sorted(reject), "selection-v4")
+                      s.target, sorted(reject), "selection-v4",
+                      *(["foreground-smart-v3"] if smart else []))
     selection = w.root / "04_selection"
     export = w.root / "05_export"
     manifest = selection / "selected.json"
@@ -228,7 +236,22 @@ def score_select_export(workspace: Workspace, frames: list[Path],
     rows = []
     for i, frame in enumerate(frames):
         value = _sharpness(frame, mask_dir / frame.with_suffix(".png").name)
-        rows.append({"index": i, "file": frame.name, "sharpness": value})
+        row = {"index": i, "file": frame.name, "sharpness": value}
+        if smart:
+            import cv2
+            import numpy as np
+            mask_data = cv2.imread(str(mask_dir / frame.with_suffix(".png").name), 0)
+            inside = mask_data > 127
+            edge_touch = (inside[0].mean() + inside[-1].mean()
+                          + inside[:, 0].mean() + inside[:, -1].mean()) / 4
+            coverage = float(inside.mean())
+            # No made-up camera views: score within each original temporal bin.
+            row["coverage"] = round(coverage, 4)
+            row["edge_touch"] = round(float(edge_touch), 4)
+            row["score"] = round(math.log1p(max(0.0, value))
+                                 * max(0.3, 1.0 - 2*edge_touch)
+                                 * min(1.0, coverage/0.1), 5)
+        rows.append(row)
     # Temporal bins preserve coverage despite variable sharpness. Angles are NOT inferred.
     k = min(s.target, len(frames))
     selected = []
@@ -238,7 +261,7 @@ def score_select_export(workspace: Workspace, frames: list[Path],
         candidates = [r for r in rows[left:max(right, left + 1)]
                       if r["index"] not in reject]
         if candidates:
-            selected.append(max(candidates, key=lambda r: r["sharpness"]))
+            selected.append(max(candidates, key=lambda r: r["score"] if smart else r["sharpness"]))
     if not selected:
         raise RuntimeError("No acceptable frames")
     with tempfile.TemporaryDirectory(prefix="mouher-exports-") as temporary:
@@ -262,7 +285,7 @@ def score_select_export(workspace: Workspace, frames: list[Path],
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(temp / sub / name, dest)
     with (selection / "scores.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=["index", "file", "sharpness"])
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
     contact = Image.new("RGB", (6 * 160, math.ceil(len(selected) / 6) * 290), "white")
@@ -273,7 +296,7 @@ def score_select_export(workspace: Workspace, frames: list[Path],
         ImageDraw.Draw(contact).text((x + 4, y + 260), row["file"], fill="black")
     atomic_image(w.root / "previews" / "06_selected_contact_sheet.png", contact)
     atomic_json(manifest, {"selected": [r["file"] for r in selected],
-                          "key": key, "method": "sharpness_with_temporal_bins",
+                          "key": key, "method": "foreground_quality_temporal_bins_v3" if smart else "sharpness_with_temporal_bins",
                           "warning": "Time coverage is not proven angular coverage."})
     w.mark("selection_export", key, count=len(selected))
     return [r["file"] for r in selected]

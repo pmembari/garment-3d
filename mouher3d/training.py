@@ -449,6 +449,7 @@ def main(argv=None):
     p.add_argument("--max-jobs", type=int, default=2)
     p.add_argument("--heartbeat", type=int, default=15)
     p.add_argument("--export", action="store_true", help="Export real Gaussian PLY after training")
+    p.add_argument("--foreground-v3", action="store_true", help="Use V3 mask-aware training, separate from V2")
     p.add_argument("--run-dir", type=Path, default=None,
                    help="Specific existing training run; defaults to latest run with checkpoint")
     args = p.parse_args(argv)
@@ -459,6 +460,15 @@ def main(argv=None):
     if not root.is_dir():
         raise FileNotFoundError(f"Existing Drive product not found: {root}")
     report, selected = _dataset_validation(root, dataset)
+    if (root / "07_training/v3_manifest.json").is_file() and not args.foreground_v3:
+        raise RuntimeError("V3 foreground dataset requires --foreground-v3 to enable masks")
+    if args.foreground_v3:
+        foreground_manifest = read_json(root / "07_training/v3_manifest.json", {})
+        if foreground_manifest.get("selected") != selected or not foreground_manifest.get("reuse_v2_poses"):
+            raise RuntimeError("Missing or stale V3 foreground manifest")
+        for name in selected:
+            if not (dataset / "masks" / (Path(name).stem + ".png")).is_file():
+                raise FileNotFoundError(f"V3 mask absent: {name}")
     if not shutil.which("ns-train"):
         raise RuntimeError("Nerfstudio missing: install into current Colab runtime")
     if args.export and not shutil.which("ns-export"):
@@ -499,7 +509,8 @@ def main(argv=None):
     telemetry.note(f"RUN_DIR={output} checkpoint={checkpoint or 'none'}")
     telemetry.update(run_directory=str(output), dataset=str(local_dataset), drive_dataset=str(dataset),
                      checkpoint=str(checkpoint) if checkpoint else None)
-    if checkpoint_step(checkpoint) >= args.iterations:
+    # Nerfstudio saves the final 0-indexed step (6999 for 7000 iterations).
+    if checkpoint is not None and checkpoint_step(checkpoint) >= args.iterations - 1:
         telemetry.note("Training checkpoint has reached requested iteration target; skipping training")
     else:
         # Explicit preflight, without deleting the torch extension cache.
@@ -523,7 +534,14 @@ def main(argv=None):
         if checkpoint:
             # Nerfstudio load-dir points at the directory containing model checkpoints.
             cmd.extend(["--load-dir", str(checkpoint.parent)])
+        if args.foreground_v3:
+            # Splatfacto masks its L1 and SSIM losses using batch["mask"].
+            # Model-level options precede the dataparser subcommand.
+            cmd.extend(["--pipeline.model.background-color", "black"])
         cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
+        if args.foreground_v3:
+            # ColmapDataParserConfig.masks_path, not a method-level flag.
+            cmd.extend(["--masks-path", "masks"])
         run_logged(cmd, telemetry, "train", total=args.iterations,
                    starting=checkpoint_step(checkpoint))
     config_candidates = list(output.rglob("config.yml"))
