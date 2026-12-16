@@ -217,6 +217,13 @@ def run(args):
     else:
         print("[SKIP] Existing Gaussian PLY found, will not retrain", flush=True)
 
+    if not _cleanup_ready(dest) and rt.gpu:
+        _save(dest, sig, "cleanup", "waiting_for_cpu", rt,
+              next_action="Switch Colab to CPU runtime and rerun same command")
+        print("WAITING FOR CPU: Gaussian training/export is complete. Switch Runtime > Change runtime type > CPU "
+              "and rerun the same command for PLY cleanup. No training will be repeated.", flush=True)
+        return 0
+
     if not _cleanup_ready(dest):
         cleanup_python = pathlib.Path("/content/mouher-face-py310/bin/python")
         # scipy + plyfile installed in isolated CPU environment; never touch CUDA environment.
