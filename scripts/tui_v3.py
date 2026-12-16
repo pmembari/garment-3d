@@ -1,10 +1,8 @@
-"""Run V3 with a live terminal dashboard; plain output when redirected."""
-import collections
+"""Streaming V3 terminal logger, without screen clearing or hidden output."""
 import datetime
 import os
 import pathlib
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -13,68 +11,87 @@ import time
 
 def main():
     repo = pathlib.Path(__file__).resolve().parents[1]
-    product = os.environ.get("V3_PRODUCT", "mouher-shirt-001-test-v3")
     root = pathlib.Path("/content/drive/MyDrive/3Ds")
     if not root.is_dir():
-        raise SystemExit("Mount Google Drive in Colab first.")
-    folder = root / product / "logs"
+        raise SystemExit("Mount Google Drive first")
+    folder = root / os.environ.get("V3_PRODUCT", "mouher-shirt-001-test-v3") / "logs"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / ("tui_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + ".log")
-    tty = sys.stdout.isatty()
-    recent = collections.deque(maxlen=12)
+    path = folder / ("stream_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".log")
     lock = threading.Lock()
-    stage = "Environment setup"
-    progress = "Waiting for measured progress"
-    start = time.monotonic()
-    stage_start = start
-    print("Full log:", path, flush=True)
-    proc = subprocess.Popen(["bash", "scripts/train_v3.sh"], cwd=repo,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        errors="replace", bufsize=1, start_new_session=True,
-        env={**os.environ, "PYTHONUNBUFFERED":"1", "NO_COLOR":"1"})
-    def reader():
-        nonlocal stage, progress, stage_start
-        with path.open("a", buffering=1) as log:
-            for raw in proc.stdout:
-                line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", raw).strip()
+    stop = threading.Event()
+    started = time.monotonic()
+    stage = "setup"
+    counters = {}
+    with path.open("a", buffering=1) as log:
+        def emit(channel, message):
+            with lock:
+                line = f"[{datetime.datetime.now():%H:%M:%S}] [{channel}] {message}"
+                log.write(line + "\n")
+                print(line, file=sys.stderr if channel == "STDERR" else sys.stdout, flush=True)
+        emit("INFO", f"Full log: {path}")
+        proc = subprocess.Popen(["bash", "scripts/train_v3.sh"], cwd=repo,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            errors="replace", bufsize=1, start_new_session=True,
+            env={**os.environ, "PYTHONUNBUFFERED":"1", "NO_COLOR":"1"})
+        def reader(stream, channel):
+            nonlocal stage
+            for raw in stream:
+                line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", raw).rstrip()
                 if not line:
                     continue
-                stamped = datetime.datetime.now().strftime("[%H:%M:%S] ") + line
-                log.write(stamped + "\n")
+                emit(channel, line)
+                if re.match(r"\[V3 [1-4]/4\]", line):
+                    stage = line
+                match = re.search(r"(FACE QA|V3 foreground)\s+(\d+)/(\d+)", line)
+                if match:
+                    name, done, total = match.group(1), int(match.group(2)), int(match.group(3))
+                else:
+                    match = re.search(r"(\d+)\s*\(\s*(\d+(?:\.\d+)?)\s*%\s*\)", line)
+                    if not match:
+                        continue
+                    name, done, total = "Training", int(match.group(1)), 7000
+                if total <= 0 or not 0 <= done <= total:
+                    continue
                 with lock:
-                    recent.append(stamped)
-                    if re.match(r"\[V3 [1-4]/4\]", line):
-                        stage = line
-                        stage_start = time.monotonic()
-                        progress = "Waiting for measured progress"
-                    if "HEARTBEAT" in line or re.search(r"\d+/\d+", line) and not line.startswith("[V3"):
-                        progress = line
-                if not tty:
-                    print(stamped, flush=True)
-    thread = threading.Thread(target=reader)
-    thread.start()
-    try:
-        while proc.poll() is None:
-            if tty:
-                width, height = shutil.get_terminal_size((100, 24))
-                with lock:
-                    lines = ["MOUHER V3 | LIVE PIPELINE", stage,
-                        f"Total: {time.monotonic()-start:.0f}s | Stage: {time.monotonic()-stage_start:.0f}s",
-                        progress, "Log: " + str(path), "-"*min(width,100),
-                        *list(recent)[-max(1,height-8):]]
-                print("\x1b[2J\x1b[H" + "\n".join(x[:max(1,width-1)] for x in lines), flush=True)
-            time.sleep(1)
-    except KeyboardInterrupt:
-        os.killpg(proc.pid, signal.SIGINT)
+                    first, initial = counters.setdefault(name, (time.monotonic(), done))
+                rate = (done-initial)/max(time.monotonic()-first, 0.001)
+                eta = f"{(total-done)/rate:.0f}s" if rate > 0 else "unknown"
+                n = int(30*done/total)
+                emit("PROGRESS", f"{name} [{'#'*n}{'-'*(30-n)}] {done}/{total} {100*done/total:.1f}% | ETA {eta}")
+        def monitor():
+            while not stop.is_set():
+                try:
+                    gpu = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5)
+                    gpu_text = "; ".join(gpu.stdout.strip().splitlines()) if gpu.returncode == 0 else "unavailable"
+                except (OSError, subprocess.TimeoutExpired):
+                    gpu_text = "unavailable"
+                try:
+                    mem = dict((line.split(":")[0], line.split(":")[1].strip()) for line in pathlib.Path("/proc/meminfo").read_text().splitlines() if ":" in line)
+                    ram = (int(mem["MemTotal"].split()[0])-int(mem["MemAvailable"].split()[0]))/1048576
+                    ram_text = f"{ram:.2f} GiB used"
+                except (OSError, KeyError, ValueError):
+                    ram_text = "unavailable"
+                emit("RESOURCE", f"Elapsed {time.monotonic()-started:.0f}s | GPU %, VRAM used/total MiB, temp C: {gpu_text} | RAM {ram_text} | {stage}")
+                stop.wait(15)
+        readers = [threading.Thread(target=reader,args=(proc.stdout,"STDOUT")), threading.Thread(target=reader,args=(proc.stderr,"STDERR"))]
+        heartbeat = threading.Thread(target=monitor)
+        for t in readers+[heartbeat]:
+            t.start()
         try:
-            proc.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGTERM)
             proc.wait()
-    finally:
-        thread.join()
-    print(f"Exit code: {proc.returncode} | Full log: {path}", flush=True)
-    return proc.returncode
+        except KeyboardInterrupt:
+            os.killpg(proc.pid, signal.SIGINT)
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        finally:
+            stop.set()
+            for t in readers+[heartbeat]:
+                t.join()
+        emit("INFO", f"Exit code {proc.returncode} | elapsed {time.monotonic()-started:.1f}s")
+        return proc.returncode
 
 if __name__ == "__main__":
     sys.exit(main())
