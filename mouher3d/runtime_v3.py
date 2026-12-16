@@ -103,7 +103,7 @@ def _run(command, cwd):
     print("COMMAND:", " ".join(map(str, command)), flush=True)
     started = time.monotonic()
     process = subprocess.Popen([str(x) for x in command], cwd=cwd,
-        stdout=sys.stdout, stderr=sys.stderr, start_new_session=True,
+        stdout=None, stderr=None, start_new_session=True,
         env={**os.environ, "PYTHONUNBUFFERED": "1"})
     try:
         code = process.wait()
