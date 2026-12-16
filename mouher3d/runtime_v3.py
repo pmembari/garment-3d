@@ -155,6 +155,12 @@ def run(args):
     face = _face_valid(src, dest, chosen)
     prepared = _dataset_valid(src, dest, chosen, validation)
     exported = _latest_ply(dest)
+    if rt.gpu and (not face or not prepared):
+        _save(dest, sig, "cpu_preparation", "waiting_for_cpu", rt,
+              next_action="Switch to CPU Runtime, run same command; return to GPU after CPU prep")
+        print("WAITING FOR CPU: Face QA / foreground preparation is CPU-only. "
+              "Change runtime to CPU and rerun this command to avoid wasting GPU quota.", flush=True)
+        return 0
     print(f"CHECKPOINTS: face={face} dataset={prepared} export={bool(exported and _file_ok(exported))} "
           f"cleanup={_cleanup_ready(dest)}", flush=True)
 
