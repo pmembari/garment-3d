@@ -21,13 +21,32 @@ def main():
     stop = threading.Event()
     started = time.monotonic()
     stage = "setup"
+    live = {}
+    tty = sys.stdout.isatty()
+    def clear_live():
+        if tty:
+            sys.stdout.write("\\r\\x1b[2K".replace("\\r", "\r").replace("\\x1b", "\x1b"))
+            sys.stdout.flush()
+    def draw_live():
+        if tty:
+            import shutil
+            width = shutil.get_terminal_size((120, 24)).columns
+            sys.stdout.write("\r\x1b[2K" + " | ".join(live.values())[:max(1,width-1)])
+            sys.stdout.flush()
     counters = {}
     with path.open("a", buffering=1) as log:
         def emit(channel, message):
             with lock:
                 line = f"[{datetime.datetime.now():%H:%M:%S}] [{channel}] {message}"
-                log.write(line + "\n")
+                if channel in ("PROGRESS", "RESOURCE"):
+                    live[channel] = message
+                    draw_live()
+                    return
+                clear_live()
+                if "HEARTBEAT" not in message and not re.search(r"\d+\s*\(\s*\d+(?:\.\d+)?\s*%\s*\)", message):
+                    log.write(line + "\n")
                 print(line, file=sys.stderr if channel == "STDERR" else sys.stdout, flush=True)
+                draw_live()
         emit("INFO", f"Full log: {path}")
         proc = subprocess.Popen(["bash", "scripts/train_v3.sh"], cwd=repo,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -90,6 +109,9 @@ def main():
             stop.set()
             for t in readers+[heartbeat]:
                 t.join()
+        with lock:
+            live.clear()
+            clear_live()
         emit("INFO", f"Exit code {proc.returncode} | elapsed {time.monotonic()-started:.1f}s")
         return proc.returncode
 
