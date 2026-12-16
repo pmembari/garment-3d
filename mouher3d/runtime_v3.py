@@ -10,6 +10,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import pathlib
 import shutil
 import signal
@@ -138,6 +139,9 @@ def _cleanup_ready(dest):
 
 def run(args):
     repo = pathlib.Path(__file__).resolve().parents[1]
+    for label in (args.source, args.product):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", label) or ".." in label:
+            raise ValueError(f"Unsafe product directory name: {label!r}")
     src = args.root / args.source
     dest = args.root / args.product
     if args.product == args.source:
