@@ -59,8 +59,8 @@ def main():
                 if not line:
                     continue
                 emit(channel, line)
-                if re.match(r"\[V3 [1-4]/4\]", line):
-                    stage = line
+                if line.startswith(("RUNTIME:", "CHECKPOINTS:", "COMMAND:", "WAITING FOR", "V3 SUCCESS:", "[SKIP]")):
+                    stage = line[:150]
                 match = re.search(r"(FACE QA|V3 foreground)\s+(\d+)/(\d+)", line)
                 if match:
                     name, done, total = match.group(1), int(match.group(2)), int(match.group(3))

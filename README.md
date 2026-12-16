@@ -172,3 +172,56 @@ are introduced.
   **Live T4 GPU quality and V3 end-to-end accuracy must be checked in Colab**.
 - Existing legal/licensing cautions for Ultralytics YOLO, SAM2 and other
   libraries still apply before any commercial deployment.
+
+
+## Runtime-aware V3: CPU -> GPU -> CPU, from one command
+
+The V3 runner now uses `mouher3d.runtime_v3` for **durable stage transitions**.
+It detects an NVIDIA GPU with `nvidia-smi`, validates completed Drive
+artifacts, and saves status atomically in
+`MyDrive/3Ds/<V3_PRODUCT>/checkpoints/mouher3d/runtime_v3.json`.
+**Colab cannot change runtime type programmatically.** When a switch is
+required it displays `WAITING FOR GPU` or `WAITING FOR CPU`, exits
+successfully (a pause, not full completion), and tells you to change the
+runtime manually. Re-execute the exact same command afterward; valid stages
+are skipped. Never rerun successful V2 segmentation or COLMAP.
+
+Use the same Colab cell on **each** runtime (mount Drive if the runtime reset):
+
+```python
+from google.colab import drive
+drive.mount("/content/drive")
+import os, subprocess
+repo = "/content/garment-3d"
+if not os.path.isdir(repo + "/.git"):
+    subprocess.run(["git", "clone", "https://github.com/pmembari/garment-3d.git", repo], check=True)
+else:
+    subprocess.run(["git", "-C", repo, "pull", "--ff-only"], check=True)
+subprocess.run(["python", "-u", "scripts/tui_v3.py"], cwd=repo, check=True)
+```
+
+- **CPU 1:** isolated Face Mesh quality analysis, original-resolution masks,
+  foreground exposure preparation and Drive dataset/checkpoint persistence.
+  Stops with `WAITING FOR GPU`. The CUDA/Nerfstudio environment is not installed
+  in this phase.
+- **GPU:** after switching Colab to T4/GPU, rerun the same cell. The prepared
+  data are reused; the precompiled CUDA environment is installed only here.
+  Splatfacto training resumes its existing V3 checkpoint when available,
+  exports `splat.ply`, and stops with `WAITING FOR CPU`.
+- **CPU 2:** after switching back to CPU, rerun the same cell.
+  `splat_clean.ply` and the non-destructive QA report are produced with no
+  Gaussian retraining. Final status becomes `completed`.
+
+If a user starts on GPU without the CPU preparation, the runner requests CPU
+first instead of silently consuming GPU quota on face/mask preprocessing.
+Stage checkpoints are validated against the approved source selection and
+geometry key; changing the input source requires a *different V3 product ID*.
+The TUI keeps progress bars, resource telemetry and ETA ephemeral on the
+screen. The persistent TUI log records substantive stdout, stderr, status and
+failures, not every dashboard redraw. The training module has its own separate
+technical log with heartbeats for debugging.
+
+**Limitations:** preparation still copies approved V2 poses and masks (no
+new camera views); Colab runtime switching is manual; a VM reset clears
+local dependencies and requires reinstalls but not redoing successful Drive
+stages. CUDA training itself still requires a real T4/GPU acceptance test.
