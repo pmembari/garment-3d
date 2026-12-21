@@ -356,11 +356,16 @@ def _dataset_validation(root, dataset):
     approval = read_json(root / "06_geometry/approval.json", {})
     if not report.get("passes_numeric_gate"):
         raise RuntimeError("Geometry numeric gate not passed")
-    if approval.get("approved") is not True or approval.get("geometry_key") != report.get("key"):
+    is_raw = report.get("schema") == "raw-gaussian-v1"
+    if is_raw:
+        raw = read_json(root / "checkpoints/mouher3d/raw_dataset.json", {})
+        if raw.get("registered_images") != sorted(report.get("registered_images", [])) or not raw.get("key"):
+            raise RuntimeError("Raw dataset manifest does not match registered cameras")
+    elif approval.get("approved") is not True or approval.get("geometry_key") != report.get("key"):
         raise RuntimeError("Geometry approval missing or does not match")
-    names = selection.get("selected", [])
+    names = sorted(report.get("registered_images", [])) if is_raw else selection.get("selected", [])
     if not names:
-        raise RuntimeError("No selected frames")
+        raise RuntimeError("No selected or registered frames")
     for item in ("cameras.bin", "images.bin", "points3D.bin"):
         if not (dataset / "sparse/0" / item).is_file():
             raise FileNotFoundError(dataset / "sparse/0" / item)
@@ -503,9 +508,9 @@ def main(argv=None):
     telemetry.note(f"CPU cores={cpu_count} | MAX_JOBS={effective_jobs} (requested {args.max_jobs})")
     telemetry.sync_log()
     local_dataset = stage_dataset(dataset, args.product, telemetry)
-    telemetry.note(f"REUSE approved geometry={report['registered']}/{report['expected']} "
+    telemetry.note(f"REUSE geometry={report['registered']}/{report['expected']} "
                    f"points={report['point_count']} images={len(selected)}")
-    telemetry.note("SKIP extraction/YOLO/SAM2/selection/COLMAP/approval")
+    telemetry.note("TRAINING existing pose dataset; no extraction/segmentation/COLMAP in this stage")
     telemetry.note(f"RUN_DIR={output} checkpoint={checkpoint or 'none'}")
     telemetry.update(run_directory=str(output), dataset=str(local_dataset), drive_dataset=str(dataset),
                      checkpoint=str(checkpoint) if checkpoint else None)
