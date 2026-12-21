@@ -180,7 +180,7 @@ def reconstruct(root,product,neighbors=10,min_fraction=.9,max_px=2.0):
         closure = sorted({tuple(sorted((a,b))) for a in first for b in last if a != b})
         if closure:
             pair_file = tmp/"loop_pairs.txt"
-            pair_file.write_text("".join(f"{a} {b}\\n" for a,b in closure))
+            pair_file.write_text("".join(f"{a} {b}\n" for a,b in closure))
             _run(["colmap","matches_importer","--database_path",db,
                   "--match_list_path",pair_file,"--match_type","pairs",
                   "--SiftMatching.use_gpu","0"])
