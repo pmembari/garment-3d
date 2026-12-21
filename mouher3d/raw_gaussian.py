@@ -177,7 +177,7 @@ def geometry(root, product, names, neighbors=10):
         closure = sorted({tuple(sorted((a, b))) for a in first for b in last if a != b})
         if closure:
             pairs = tmp / "loop_pairs.txt"
-            pairs.write_text("".join(f"{a} {b}\\n" for a, b in closure))
+            pairs.write_text("".join(f"{a} {b}\n" for a, b in closure))
             _run(["colmap", "matches_importer", "--database_path", db,
                   "--match_list_path", pairs, "--match_type", "pairs",
                   "--SiftMatching.use_gpu", "0"])
