@@ -133,7 +133,7 @@ def _run(args):
 
 
 def reconstruct(root,product,neighbors=10,min_fraction=.9,max_px=2.0):
-    """Sequential matcher reduces pair count; loop closure enabled for 360 video."""
+    """Sequential matcher reduces pairs; explicit end-to-start pairs close 360 timeline."""
     dst=Path(root)/product
     selection=read_json(dst/"04_selection/selected.json",{})
     names=selection.get("selected",[])
@@ -173,7 +173,17 @@ def reconstruct(root,product,neighbors=10,min_fraction=.9,max_px=2.0):
         _run(["colmap","sequential_matcher","--database_path",db,
               "--SiftMatching.use_gpu","0",
               "--SequentialMatching.overlap",str(neighbors),
-              "--SequentialMatching.loop_detection","1"])
+              "--SequentialMatching.loop_detection","0"])
+        # Explicit ring-closing image pairs do not need a large vocabulary tree.
+        # They are not geometric evidence until actual COLMAP matching succeeds.
+        first, last = names[:min(neighbors,len(names))], names[-min(neighbors,len(names)):]
+        closure = sorted({tuple(sorted((a,b))) for a in first for b in last if a != b})
+        if closure:
+            pair_file = tmp/"loop_pairs.txt"
+            pair_file.write_text("".join(f"{a} {b}\\n" for a,b in closure))
+            _run(["colmap","matches_importer","--database_path",db,
+                  "--match_list_path",pair_file,"--match_type","pairs",
+                  "--SiftMatching.use_gpu","0"])
         _run(["colmap","mapper","--database_path",db,
               "--image_path",images,"--output_path",output])
         candidates=[p for p in output.iterdir() if p.is_dir()]
@@ -198,7 +208,7 @@ def reconstruct(root,product,neighbors=10,min_fraction=.9,max_px=2.0):
     result.update({
         "key":key,"passes_numeric_gate":bool(result["registered_fraction"]>=min_fraction
             and result["point_count"]>0 and mean is not None and mean<=max_px),
-        "matcher":"sequential_with_loop_detection",
+        "matcher":"sequential_with_explicit_end_start_matches",
         "matching_neighbors":neighbors,
         "warning":"Camera/garment/face quality requires visual review; never auto-approve."})
     atomic_json(validation,result)
