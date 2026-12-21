@@ -97,8 +97,6 @@ def prepare(root, source_name, product, source_fps=5.0, dense_fps=10.0,
     Reused V2 images and masks are copied byte-for-byte; the new-only timeline
     is stored in '07_training/v4_pending.json'. No synthetic viewpoints.
     """
-    import cv2
-    from PIL import Image
     if not 0 <= new_budget <= 10000:
         raise ValueError("new_budget must be 0..10000")
     if target < 1:
@@ -158,7 +156,7 @@ def prepare(root, source_name, product, source_fps=5.0, dense_fps=10.0,
         if not extracted:
             raise RuntimeError("No dense frames extracted")
         pairing = map_fps(source_fps, dense_fps, len(extracted), len(names))
-        reuse, new, missing_mask = [], [], []
+        reuse, new = [], []
         for j, extracted_path in enumerate(extracted, 1):
             name = extracted_path.name
             to_frame = dst / "01_frames" / name
@@ -180,10 +178,8 @@ def prepare(root, source_name, product, source_fps=5.0, dense_fps=10.0,
                         shutil.copy2(mask, to_mask)
                     continue
             new.append(j)
-            if not valid_image(to_frame):
-                shutil.copy2(extracted_path, to_frame)
-            if not valid_image(to_mask):
-                missing_mask.append(j)
+            # Do not copy every unselected 10fps frame to Drive. Only chosen
+            # new candidates need a new JPEG or GPU mask.
         # For new-only images choose a bounded, uniform temporal sample.
         # This is not a claim that timestamps imply distinct 3D angles.
         indices = new
@@ -193,6 +189,11 @@ def prepare(root, source_name, product, source_fps=5.0, dense_fps=10.0,
             for i in range(limit):
                 selected_new.append(indices[min(len(indices)-1, (2*i+1)*len(indices)//(2*limit))])
         selected_new = sorted(set(selected_new))
+        for index in selected_new:
+            extracted_path = extracted[index-1]
+            target_path = dst / "01_frames" / extracted_path.name
+            if not valid_image(target_path):
+                shutil.copy2(extracted_path, target_path)
         # All cached frames remain eligible; new frames not chosen are NOT sent to SAM2.
         eligible = sorted(set(reuse) | set(selected_new))
         manifest = {
