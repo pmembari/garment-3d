@@ -455,6 +455,7 @@ def main(argv=None):
     p.add_argument("--heartbeat", type=int, default=15)
     p.add_argument("--export", action="store_true", help="Export real Gaussian PLY after training")
     p.add_argument("--foreground-v3", action="store_true", help="Use V3 mask-aware training, separate from V2")
+    p.add_argument("--raw-all-frames", action="store_true", help="Use every COLMAP-registered raw image for training")
     p.add_argument("--run-dir", type=Path, default=None,
                    help="Specific existing training run; defaults to latest run with checkpoint")
     args = p.parse_args(argv)
@@ -467,6 +468,10 @@ def main(argv=None):
     report, selected = _dataset_validation(root, dataset)
     if (root / "07_training/v3_manifest.json").is_file() and not args.foreground_v3:
         raise RuntimeError("V3 foreground dataset requires --foreground-v3 to enable masks")
+    if args.raw_all_frames and report.get("schema") != "raw-gaussian-v1":
+        raise RuntimeError("--raw-all-frames only supports a raw Gaussian dataset")
+    if report.get("schema") == "raw-gaussian-v1" and not args.raw_all_frames:
+        raise RuntimeError("Raw Gaussian dataset requires --raw-all-frames")
     if args.foreground_v3:
         foreground_manifest = read_json(root / "07_training/v3_manifest.json", {})
         if foreground_manifest.get("selected") != selected or not foreground_manifest.get("reuse_v2_poses"):
@@ -544,6 +549,9 @@ def main(argv=None):
             # Model-level options precede the dataparser subcommand.
             cmd.extend(["--pipeline.model.background-color", "black"])
         cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
+        if args.raw_all_frames:
+            # Nerfstudio otherwise holds out part of the registered image set.
+            cmd.extend(["--eval-mode", "all"])
         if args.foreground_v3:
             # ColmapDataParserConfig.masks_path, not a method-level flag.
             cmd.extend(["--masks-path", "masks"])
