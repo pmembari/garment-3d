@@ -5,6 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mouher3d.raw_gaussian import _parse_registered, _paths, dataset, _geometry_ready
+from mouher3d.training import _dataset_validation
+from mouher3d.core import atomic_json
 
 
 class RawGaussianTests(unittest.TestCase):
@@ -40,6 +42,26 @@ class RawGaussianTests(unittest.TestCase):
             self.assertEqual(result, ["000001.jpg", "000002.jpg"])
             self.assertFalse((dst / "07_training/dataset/images/000003.jpg").exists())
             self.assertEqual(dataset(root, "raw", report), result)
+
+    def test_raw_training_dataset_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            dataset_path = root / "07_training/dataset"
+            (dataset_path / "images").mkdir(parents=True)
+            (dataset_path / "sparse/0").mkdir(parents=True)
+            names = ["000001.jpg", "000002.jpg"]
+            for name in names:
+                (dataset_path / "images" / name).write_bytes(b"image")
+            for name in ("cameras.bin", "images.bin", "points3D.bin"):
+                (dataset_path / "sparse/0" / name).write_bytes(b"model")
+            atomic_json(root / "06_geometry/validation.json",
+                        {"schema": "raw-gaussian-v1", "key": "xyz", "passes_numeric_gate": True,
+                         "registered_images": names, "registered": 2, "expected": 2})
+            atomic_json(root / "checkpoints/mouher3d/raw_dataset.json",
+                        {"key": "abc", "registered_images": names})
+            report, selected = _dataset_validation(root, dataset_path)
+            self.assertEqual(selected, names)
+            self.assertEqual(report["key"], "xyz")
 
     def test_geometry_ready_requires_persistent_model(self):
         with tempfile.TemporaryDirectory() as d:
