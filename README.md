@@ -308,3 +308,49 @@ availability, COLMAP compatibility on the specific Colab image, or better
 three-dimensional accuracy. Matching count, registration and mean
 reprojection error are *not* proof of complete facial/garment fidelity.
 Never approve a sparse model with obviously incorrect camera/body geometry.
+
+
+## Optional V5 Raw Gaussian Mode (no foreground preprocessing)
+
+**Existing V2/V3/V4 are unchanged.** Use this mode to compare a baseline trained
+from every real sampled RGB frame. This route extracts ~200 frames at 10 fps
+(the actual count depends on video duration), runs unmasked COLMAP, builds a
+dataset only from cameras **COLMAP successfully registers**, then launches
+existing resumable Splatfacto training and PLY export. It does **not** run
+SAM2, YOLO, MediaPipe/Face QA, mask-supervised training, temporal frame filtering,
+or cleanup. It is not a direct video-to-Gaussian method without camera poses.
+
+On one Google Colab T4 GPU runtime, run this single cell:
+
+\`\`\`python
+from google.colab import drive
+from pathlib import Path
+import os, subprocess, sys
+drive.mount("/content/drive")
+repo = Path("/content/garment-3d-raw")
+if not (repo / ".git").exists():
+    subprocess.run(["git", "clone", "https://github.com/pmembari/garment-3d.git", str(repo)], check=True)
+else:
+    subprocess.run(["git", "-C", str(repo), "pull", "--ff-only"], check=True)
+env = dict(os.environ, MPLBACKEND="Agg", PYTHONUNBUFFERED="1")
+subprocess.run([sys.executable, "-u", "scripts/run_raw.py", "--source",
+                "mouher-shirt-001-test-v2", "--product", "mouher-shirt-001-test-v5-raw",
+                "--fps", "10", "--iterations", "7000"], cwd=repo, env=env, check=True)
+\`\`\`
+
+Source: \`MyDrive/3Ds/mouher-shirt-001-test-v2/00_source/input.mp4\` (read-only).
+Output: \`MyDrive/3Ds/mouher-shirt-001-test-v5-raw/\` with raw
+\`01_frames/\`, \`06_geometry/sparse/0/\`, registered-only
+\`07_training/dataset/\`, resumable \`07_training/runs/\`, and
+\`09_web_export/**/splat.ply\`.
+
+The same cell resumes completed extraction/geometry/dataset and checkpointed
+training in the same product. Do not change fps or source video on an existing
+raw product; choose a different product name. If a previously written geometry
+or frame manifest conflicts, the runner refuses to overwrite anything.
+Check the registered/expected count; **200 sampled frames is not a guarantee of
+200 registered cameras**. A rotating nonrigid person on an unmasked background
+can be reconstructed poorly or COLMAP may lock onto the background.
+Even when the numeric gate passes, visually review results before production.
+The raw mode does not silently inherit V4 geometry approval.
+GPU COLMAP/Splatfacto behavior must be validated on the actual Colab runtime.
