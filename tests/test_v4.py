@@ -45,7 +45,8 @@ class V4IncrementalTests(unittest.TestCase):
             Image.new("RGB",(128,96),(10*i,100,70)).save(template.parent/f"{i:06d}.jpg")
 
     def build_plan(self):
-        with patch("mouher3d.v4_sampling._run",side_effect=self.ffmpeg_stub):
+        with patch("mouher3d.v4_sampling._run",side_effect=self.ffmpeg_stub), patch(
+             "mouher3d.v4_sampling.shutil.which",return_value="/usr/bin/ffmpeg"):
             result=prepare(self.root,"v2","v4",source_fps=5,dense_fps=10,
                            target=4,new_budget=1)
         return result
