@@ -356,11 +356,16 @@ def _dataset_validation(root, dataset):
     approval = read_json(root / "06_geometry/approval.json", {})
     if not report.get("passes_numeric_gate"):
         raise RuntimeError("Geometry numeric gate not passed")
-    if approval.get("approved") is not True or approval.get("geometry_key") != report.get("key"):
+    is_raw = report.get("schema") == "raw-gaussian-v1"
+    if is_raw:
+        raw = read_json(root / "checkpoints/mouher3d/raw_dataset.json", {})
+        if raw.get("registered_images") != sorted(report.get("registered_images", [])) or not raw.get("key"):
+            raise RuntimeError("Raw dataset manifest does not match registered cameras")
+    elif approval.get("approved") is not True or approval.get("geometry_key") != report.get("key"):
         raise RuntimeError("Geometry approval missing or does not match")
-    names = selection.get("selected", [])
+    names = sorted(report.get("registered_images", [])) if is_raw else selection.get("selected", [])
     if not names:
-        raise RuntimeError("No selected frames")
+        raise RuntimeError("No selected or registered frames")
     for item in ("cameras.bin", "images.bin", "points3D.bin"):
         if not (dataset / "sparse/0" / item).is_file():
             raise FileNotFoundError(dataset / "sparse/0" / item)
@@ -450,6 +455,7 @@ def main(argv=None):
     p.add_argument("--heartbeat", type=int, default=15)
     p.add_argument("--export", action="store_true", help="Export real Gaussian PLY after training")
     p.add_argument("--foreground-v3", action="store_true", help="Use V3 mask-aware training, separate from V2")
+    p.add_argument("--raw-all-frames", action="store_true", help="Use every COLMAP-registered raw image for training")
     p.add_argument("--run-dir", type=Path, default=None,
                    help="Specific existing training run; defaults to latest run with checkpoint")
     args = p.parse_args(argv)
@@ -462,6 +468,10 @@ def main(argv=None):
     report, selected = _dataset_validation(root, dataset)
     if (root / "07_training/v3_manifest.json").is_file() and not args.foreground_v3:
         raise RuntimeError("V3 foreground dataset requires --foreground-v3 to enable masks")
+    if args.raw_all_frames and report.get("schema") != "raw-gaussian-v1":
+        raise RuntimeError("--raw-all-frames only supports a raw Gaussian dataset")
+    if report.get("schema") == "raw-gaussian-v1" and not args.raw_all_frames:
+        raise RuntimeError("Raw Gaussian dataset requires --raw-all-frames")
     if args.foreground_v3:
         foreground_manifest = read_json(root / "07_training/v3_manifest.json", {})
         if foreground_manifest.get("selected") != selected or not foreground_manifest.get("reuse_v2_poses"):
@@ -503,9 +513,9 @@ def main(argv=None):
     telemetry.note(f"CPU cores={cpu_count} | MAX_JOBS={effective_jobs} (requested {args.max_jobs})")
     telemetry.sync_log()
     local_dataset = stage_dataset(dataset, args.product, telemetry)
-    telemetry.note(f"REUSE approved geometry={report['registered']}/{report['expected']} "
+    telemetry.note(f"REUSE geometry={report['registered']}/{report['expected']} "
                    f"points={report['point_count']} images={len(selected)}")
-    telemetry.note("SKIP extraction/YOLO/SAM2/selection/COLMAP/approval")
+    telemetry.note("TRAINING existing pose dataset; no extraction/segmentation/COLMAP in this stage")
     telemetry.note(f"RUN_DIR={output} checkpoint={checkpoint or 'none'}")
     telemetry.update(run_directory=str(output), dataset=str(local_dataset), drive_dataset=str(dataset),
                      checkpoint=str(checkpoint) if checkpoint else None)
@@ -539,6 +549,9 @@ def main(argv=None):
             # Model-level options precede the dataparser subcommand.
             cmd.extend(["--pipeline.model.background-color", "black"])
         cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
+        if args.raw_all_frames:
+            # Nerfstudio otherwise holds out part of the registered image set.
+            cmd.extend(["--eval-mode", "all"])
         if args.foreground_v3:
             # ColmapDataParserConfig.masks_path, not a method-level flag.
             cmd.extend(["--masks-path", "masks"])
