@@ -322,7 +322,7 @@ or cleanup. It is not a direct video-to-Gaussian method without camera poses.
 
 On one Google Colab T4 GPU runtime, run this single cell:
 
-\`\`\`python
+```python
 from google.colab import drive
 from pathlib import Path
 import os, subprocess, sys
@@ -336,13 +336,13 @@ env = dict(os.environ, MPLBACKEND="Agg", PYTHONUNBUFFERED="1")
 subprocess.run([sys.executable, "-u", "scripts/run_raw.py", "--source",
                 "mouher-shirt-001-test-v2", "--product", "mouher-shirt-001-test-v5-raw",
                 "--fps", "10", "--iterations", "7000"], cwd=repo, env=env, check=True)
-\`\`\`
+```
 
-Source: \`MyDrive/3Ds/mouher-shirt-001-test-v2/00_source/input.mp4\` (read-only).
-Output: \`MyDrive/3Ds/mouher-shirt-001-test-v5-raw/\` with raw
-\`01_frames/\`, \`06_geometry/sparse/0/\`, registered-only
-\`07_training/dataset/\`, resumable \`07_training/runs/\`, and
-\`09_web_export/**/splat.ply\`.
+Source: `MyDrive/3Ds/mouher-shirt-001-test-v2/00_source/input.mp4` (read-only).
+Output: `MyDrive/3Ds/mouher-shirt-001-test-v5-raw/` with raw
+`01_frames/`, `06_geometry/sparse/0/`, registered-only
+`07_training/dataset/`, resumable `07_training/runs/`, and
+`09_web_export/**/splat.ply`.
 
 The same cell resumes completed extraction/geometry/dataset and checkpointed
 training in the same product. Do not change fps or source video on an existing
