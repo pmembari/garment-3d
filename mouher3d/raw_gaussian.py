@@ -158,7 +158,12 @@ def geometry(root, product, names, neighbors=10):
         tmp = Path(temp)
         output = tmp / "sparse"
         output.mkdir()
-        images = dst / "01_frames"
+        images = tmp / "images"
+        images.mkdir()
+        for i, name in enumerate(names, 1):
+            shutil.copyfile(dst / "01_frames" / name, images / name)
+            if i % 25 == 0 or i == len(names):
+                print(f"RAW COLMAP STAGING {i}/{len(names)}", flush=True)
         db = tmp / "database.db"
         _run(["colmap", "feature_extractor", "--database_path", db,
               "--image_path", images, "--ImageReader.single_camera", "1",
@@ -166,6 +171,16 @@ def geometry(root, product, names, neighbors=10):
         _run(["colmap", "sequential_matcher", "--database_path", db,
               "--SiftMatching.use_gpu", "0", "--SequentialMatching.overlap",
               str(neighbors), "--SequentialMatching.loop_detection", "0"])
+        # Rotating-video closure: use the same bounded end-to-start matching
+        # technique as the previously successful V4 reconstruction.
+        first, last = names[:min(neighbors, len(names))], names[-min(neighbors, len(names)):]
+        closure = sorted({tuple(sorted((a, b))) for a in first for b in last if a != b})
+        if closure:
+            pairs = tmp / "loop_pairs.txt"
+            pairs.write_text("".join(f"{a} {b}\\n" for a, b in closure))
+            _run(["colmap", "matches_importer", "--database_path", db,
+                  "--match_list_path", pairs, "--match_type", "pairs",
+                  "--SiftMatching.use_gpu", "0"])
         _run(["colmap", "mapper", "--database_path", db,
               "--image_path", images, "--output_path", output])
         candidates = sorted(p for p in output.iterdir() if p.is_dir())
@@ -195,7 +210,7 @@ def geometry(root, product, names, neighbors=10):
               "registered": count, "expected": len(names),
               "registered_images": sorted(registered), "point_count": len(points),
               "registered_fraction": count / len(names),
-              "passes_numeric_gate": count >= 3 and bool(points),
+              "passes_numeric_gate": count >= max(3, int(0.9 * len(names))) and bool(points),
               "warning": "Raw COLMAP: background may dominate; registration is not proof of human geometry."}
     atomic_json(dst / "06_geometry/validation.json", report)
     print(f"RAW COLMAP: registered {count}/{len(names)}; sparse points {len(points)}", flush=True)
