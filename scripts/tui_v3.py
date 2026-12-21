@@ -40,7 +40,13 @@ def main():
                 line = f"[{datetime.datetime.now():%H:%M:%S}] [{channel}] {message}"
                 if channel in ("PROGRESS", "RESOURCE"):
                     live[channel] = message
-                    draw_live()
+                    # A true TTY redraws one ephemeral line in place. Colab
+                    # notebook subprocess output is not a TTY, so print a
+                    # readable live update, but NEVER write it to the log.
+                    if tty:
+                        draw_live()
+                    else:
+                        print(line, flush=True)
                     return
                 clear_live()
                 if "HEARTBEAT" not in message and not re.search(r"\d+\s*\(\s*\d+(?:\.\d+)?\s*%\s*\)", message):
