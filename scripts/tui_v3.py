@@ -14,7 +14,7 @@ def main():
     root = pathlib.Path("/content/drive/MyDrive/3Ds")
     if not root.is_dir():
         raise SystemExit("Mount Google Drive first")
-    folder = root / os.environ.get("V3_PRODUCT", "mouher-shirt-001-test-v3") / "logs"
+    folder = root / os.environ.get("MOUHER_LOG_PRODUCT", os.environ.get("V3_PRODUCT", "mouher-shirt-001-test-v3")) / "logs"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / ("stream_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".log")
     lock = threading.Lock()
@@ -48,7 +48,8 @@ def main():
                 print(line, file=sys.stderr if channel == "STDERR" else sys.stdout, flush=True)
                 draw_live()
         emit("INFO", f"Full log: {path}")
-        proc = subprocess.Popen(["bash", "scripts/train_v3.sh"], cwd=repo,
+        script = os.environ.get("MOUHER_RUNNER_SCRIPT", "scripts/train_v3.sh")
+        proc = subprocess.Popen(["bash", script], cwd=repo,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             errors="replace", bufsize=1, start_new_session=True,
             env={**os.environ, "PYTHONUNBUFFERED":"1", "NO_COLOR":"1"})
@@ -59,9 +60,9 @@ def main():
                 if not line:
                     continue
                 emit(channel, line)
-                if line.startswith(("RUNTIME:", "CHECKPOINTS:", "COMMAND:", "WAITING FOR", "V3 SUCCESS:", "[SKIP]")):
+                if line.startswith(("RUNTIME:", "V4 RUNTIME:", "V4 FRAMES:", "CHECKPOINTS:", "COMMAND:", "WAITING FOR", "V3 SUCCESS:", "V4 SUCCESS:", "GEOMETRY_GATE_FAILED:", "[SKIP]")):
                     stage = line[:150]
-                match = re.search(r"(FACE QA|V3 foreground)\s+(\d+)/(\d+)", line)
+                match = re.search(r"(FACE QA|V3 foreground|V4 SAM2 NEW-ONLY|V4 QUALITY|V4 EXPORT|V4 COLMAP STAGING)\s+(\d+)/(\d+)", line)
                 if match:
                     name, done, total = match.group(1), int(match.group(2)), int(match.group(3))
                 else:
