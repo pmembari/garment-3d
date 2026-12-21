@@ -6,8 +6,6 @@ existing V4/V3 outputs are never written. Safe stage-level Drive resume.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import os
 import re
 import shutil
@@ -66,7 +64,7 @@ def extract(root, source, product, fps):
     if not video.is_file():
         raise FileNotFoundError(video)
     if fps <= 0 or fps > 120:
-        raise ValueError("fps must be 0..120")
+        raise ValueError("fps must be >0 and <=120")
     key = _key(video, fps)
     if _frames_ready(dst, key):
         names = _images(dst / "01_frames")
@@ -109,11 +107,12 @@ def _parse_registered(images_txt):
     names = []
     # COLMAP writes one image metadata line followed by one 2D-points line
     # (possibly empty). Never remove blank lines before pairing.
-    rows = [line for line in lines if line and not line.startswith("#")]
-    # Preserve blank image observation rows by parsing original non-comment lines.
+    # Preserve empty observation lines: each image has exactly two rows.
     rows = [line for line in lines if not line.startswith("#")]
     while rows and not rows[0].strip():
         rows.pop(0)
+    while rows and not rows[-1].strip():
+        rows.pop()
     if len(rows) % 2:
         raise RuntimeError("COLMAP images.txt has an odd number of data lines")
     for line in rows[::2]:
@@ -211,7 +210,7 @@ def dataset(root, product, report):
     state_path = dst / "checkpoints/mouher3d/raw_dataset.json"
     old = read_json(state_path, {})
     key = fingerprint(report["key"], names, SCHEMA, "dataset")
-    if old.get("key") == key and all((folder / "images" / n).is_file()
+    if old.get("key") == key and _images(folder / "images") == names and all((folder / "images" / n).is_file()
              and (folder / "images" / n).stat().st_size > 100 for n in names) and all(
              (folder / "sparse/0" / n).is_file() for n in
              ("cameras.bin", "images.bin", "points3D.bin")):
@@ -219,6 +218,8 @@ def dataset(root, product, report):
         return names
     if old and old.get("key") != key:
         raise RuntimeError("Existing raw dataset belongs to different geometry")
+    if (folder / "images").exists() and set(_images(folder / "images")) - set(names):
+        raise RuntimeError("Raw dataset contains stale unregistered frames; use a fresh product name")
     (folder / "images").mkdir(parents=True, exist_ok=True)
     (folder / "sparse/0").mkdir(parents=True, exist_ok=True)
     for i, name in enumerate(names, 1):
