@@ -271,7 +271,7 @@ def train(root, product, registered, iterations, max_jobs, heartbeat):
     _run([py, "-u", "-m", "mouher3d.training",
           "--root", root, "--product", product,
           "--iterations", iterations, "--max-jobs", max_jobs,
-          "--heartbeat", heartbeat, "--export"], cwd=repo, env=env)
+          "--heartbeat", heartbeat, "--export", "--raw-all-frames"], cwd=repo, env=env)
 
 
 def run(args):
