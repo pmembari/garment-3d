@@ -63,7 +63,8 @@ def extract(root, source, product, fps):
     video = src / "00_source/input.mp4"
     if not video.is_file():
         raise FileNotFoundError(video)
-    if fps <= 0 or fps > 120:
+    import math
+    if not math.isfinite(fps) or fps <= 0 or fps > 120:
         raise ValueError("fps must be >0 and <=120")
     key = _key(video, fps)
     if _frames_ready(dst, key):
