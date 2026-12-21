@@ -111,6 +111,9 @@ def prepare(root, source_name, product, source_fps=5.0, dense_fps=10.0,
         raise ValueError("Source and destination products must differ")
     _positive_number(source_fps, "source_fps")
     _positive_number(dense_fps, "dense_fps")
+    # Normalize Python int/float inputs to a stable config hash across CLI,
+    # notebooks and retries (5 and 5.0 describe the same frame rate).
+    source_fps, dense_fps = float(source_fps), float(dense_fps)
     if dense_fps < source_fps:
         raise ValueError("Dense FPS must be >= existing source FPS")
 
