@@ -225,3 +225,86 @@ technical log with heartbeats for debugging.
 new camera views); Colab runtime switching is manual; a VM reset clears
 local dependencies and requires reinstalls but not redoing successful Drive
 stages. CUDA training itself still requires a real T4/GPU acceptance test.
+
+
+## V4: reuse already-segmented frames; sample only valuable additional real views
+
+V4 is **an isolated experiment** for the approved V2 video. The existing
+`mouher-shirt-001-test-v2` and V3 Gaussian PLY/checkpoints are read-only.
+Instead of re-segmenting every 10fps frame, V4 maps 5fps source timestamps to
+their exact matching 10fps indices, copies each **existing image + person
+mask**, and requests GPU SAM2 only for a bounded set of *new* intermediate
+frames. Defaults: 10fps candidates, at most 60 additional SAM2 masks, select
+up to 160 real images (typically ~103 cached + 60 new). The exact result is
+reported by the runner, not assumed. No generative padding or hallucinated
+viewpoints. Unselected intermediate JPEGs are never written to Drive.
+
+After foreground-quality and temporal-bin selection, COLMAP recomputes all
+camera poses **separately** using CPU SIFT and sequential matching with
+10-frame overlap, plus bounded explicit end-to-start match pairs to check
+360-degree closure. Unlike a vocabulary-tree loop detector this does not need
+large pre-trained weights. Sequential matching does **not** guarantee good
+geometry on rotating or deforming people; inspect the sparse model.
+
+### Google Colab: same cell after each runtime change
+
+Start with **CPU runtime** and run the cell below; mount Google Drive again
+after each Colab VM reset. Use the same cell each time:
+
+```python
+from google.colab import drive
+from pathlib import Path
+import subprocess
+drive.mount("/content/drive")
+repo=Path("/content/garment-3d")
+if repo.exists() and not (repo/".git").is_dir():
+    repo=Path("/content/garment-3d-v4")
+if not (repo/".git").is_dir():
+    subprocess.run(["git","clone","https://github.com/pmembari/garment-3d.git",str(repo)],check=True)
+else:
+    subprocess.run(["git","-C",str(repo),"pull","--ff-only"],check=True)
+subprocess.run(["python","-u","scripts/tui_v4.py"],cwd=repo,check=True)
+```
+
+This one-entrypoint runner pauses at these **manual** transitions:
+1. **CPU**: decode video into temporary SSD, reuse all valid V2 frame-mask
+   pairs, choose 60 extra candidates without storing unchosen images.
+   Prints `WAITING FOR GPU` when new masks are required.
+2. **GPU**: install SAM2 only if needed; segment *only* missing new frames,
+   saving masks to V4 Drive workspace. Prints `WAITING FOR CPU`.
+3. **CPU**: select up to 160 real high-quality foreground frames, install
+   COLMAP if unavailable, compute fresh 3D geometry with cheaper sequential
+   matching. Stops at `WAITING FOR APPROVAL` or `GEOMETRY_GATE_FAILED`.
+4. **Review and approve**: On CPU, render diagnostic previews:
+   `python -u -m mouher3d.v4_review`. Review
+   `MyDrive/3Ds/mouher-shirt-001-test-v4-dense/previews/v4_sparse_3d.html`
+   and `v4_selected_sheet.jpg`, then **only if acceptable** execute
+   `python -m mouher3d.v4_review --approve --confirm I_REVIEWED_THE_NEW_V4_GEOMETRY`.
+   Numeric gate alone is not permission to train; a failed gate cannot be
+   approved.
+5. **CPU -> GPU -> CPU**: Rerun the same V4 cell; it delegates approved V4
+   poses to the existing V3 mask-aware foreground dataset, facial QA,
+   precompiled Gaussian training (7000 iterations) and conservative PLY
+   cleanup. A Colab runtime must still be switched manually as instructed.
+
+For a **zero additional SAM2** experiment, run
+`python -u -m mouher3d.runtime_v4 --new-budget 0 --target 103`
+instead of `scripts/tui_v4.py`, with a **separate V4 product ID**; this
+uses up to all 103 cached frames and skips the V4 segmentation GPU phase.
+Changing parameters on an existing V4 workspace intentionally errors instead
+of silently altering an approved camera/geometry set.
+
+Checkpoints:
+- `v4-dense/07_training/v4_plan.json`: image/mask provenance and pending SAM2.
+- `v4-dense/checkpoints/mouher3d/runtime_v4.json`: durable runtime stage.
+- `v4-dense/06_geometry/validation.json`: *new* camera gate.
+- `v4-dense/06_geometry/approval.json`: deliberately separate approval.
+- `v4-dense-fg/07_training/runs` and `09_web_export`: trained Gaussian and PLY.
+- `v4-dense/logs/stream_*.log`: substantive stdout/stderr; live CPU/GPU
+  progress is kept on the screen, not appended as dashboard snapshots.
+
+**Limitations:** CPU unit tests and syntax checks do not prove SAM2 GPU
+availability, COLMAP compatibility on the specific Colab image, or better
+three-dimensional accuracy. Matching count, registration and mean
+reprojection error are *not* proof of complete facial/garment fidelity.
+Never approve a sparse model with obviously incorrect camera/body geometry.
