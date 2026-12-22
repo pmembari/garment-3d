@@ -95,7 +95,10 @@ class Jobs:
 
     def append(self, ident, line):
         with self.lock:
-            self._append_locked(ident, line, self.items[ident].get("log_stage"))
+            key = self.items[ident].get("log_stage")
+            if line.startswith(("[stdout]", "[stderr]", "[heartbeat]", "[exit]")):
+                key = "execute"
+            self._append_locked(ident, line, key)
             self.persist(ident)
 
     def _append_locked(self, ident, line, key):
@@ -125,7 +128,9 @@ class Jobs:
             if r.returncode:
                 raise RuntimeError("Colab run command unavailable.")
             help_text = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout)
-            args = []
+            if not re.search(r"--timeout\b", help_text):
+                raise RuntimeError("Installed Colab CLI does not advertise --timeout.")
+            args = ["--timeout", str(int(self.items[ident]["hours"] * 3600) + 60)]
             if gpu != "CPU":
                 if not re.search(r"--gpu\b", help_text):
                     raise RuntimeError("Installed CLI does not advertise --gpu for run; no runtime launched.")
@@ -136,9 +141,8 @@ class Jobs:
                 self.stage(ident, "cli", "Completed")
                 self.stage(ident, "provision", "Running")
                 self.update(ident, status="Running")
-                with subprocess.Popen(prefix + ["run", *args, str(script)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
+                with subprocess.Popen(prefix + ["run", *args, str(script)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env={**os.environ, "PYTHONUNBUFFERED": "1"}) as proc:
                     for line in proc.stdout:
-                        self.append(ident, line)
                         if "[colab] Session READY" in line:
                             self.stage(ident, "provision", "Completed")
                             self.stage(ident, "execute", "Running")
@@ -146,6 +150,7 @@ class Jobs:
                             self.stage(ident, "cleanup", "Running")
                         elif "[colab] Session terminated" in line:
                             self.stage(ident, "cleanup", "Completed")
+                        self.append(ident, line)
                     rc = proc.wait()
                 for job in self.snapshot():
                     if job["id"] == ident:
@@ -191,7 +196,33 @@ class Jobs:
                 "with tarfile.open(fileobj=io.BytesIO(base64.b64decode(" + repr(payload) + ")), mode='r:gz') as t:\n"
                 "    t.extractall(root, filter='data')\n"
                 "print('Working directory:', root, flush=True)\n"
-                "subprocess.run(['bash', '-lc', " + repr(command) + "], cwd=root, check=True, timeout=" + repr(hours*3600) + ")\n")
+                "import threading, time, signal\n"
+                "proc = subprocess.Popen(['bash', '-lc', " + repr(command) + "], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace', bufsize=1, start_new_session=True, env={**os.environ, 'PYTHONUNBUFFERED':'1'})\n"
+                "lock = threading.Lock()\n"
+                "def emit(kind, line):\n"
+                "    with lock:\n"
+                "        print('[' + kind + '] ' + line.rstrip('\\n'), flush=True)\n"
+                "def drain(pipe, kind):\n"
+                "    with pipe:\n"
+                "        for line in pipe:\n"
+                "            emit(kind, line)\n"
+                "threads = [threading.Thread(target=drain, args=(pipe, kind), daemon=True) for pipe, kind in [(proc.stdout,'stdout'),(proc.stderr,'stderr')]]\n"
+                "for thread in threads: thread.start()\n"
+                "started = time.monotonic()\n"
+                "deadline = started + " + repr(hours*3600) + "\n"
+                "try:\n"
+                "    while proc.poll() is None:\n"
+                "        if time.monotonic() >= deadline: raise subprocess.TimeoutExpired(proc.args, " + repr(hours*3600) + ")\n"
+                "        emit('heartbeat', 'Running: %.0fs' % (time.monotonic()-started))\n"
+                "        try: proc.wait(timeout=min(5, max(0.01, deadline-time.monotonic())))\n"
+                "        except subprocess.TimeoutExpired: pass\n"
+                "finally:\n"
+                "    if proc.poll() is None:\n"
+                "        os.killpg(proc.pid, signal.SIGKILL)\n"
+                "        proc.wait()\n"
+                "    for thread in threads: thread.join(timeout=5)\n"
+                "    emit('exit', str(proc.returncode))\n"
+                "if proc.returncode: raise subprocess.CalledProcessError(proc.returncode, proc.args)\n")
 
     def kaggle(self, ident, prefix, source, gpu, username):
         import tempfile
