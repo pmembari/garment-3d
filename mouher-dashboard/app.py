@@ -126,10 +126,10 @@ def job_list():
 def job_launch():
     d=request.get_json() or {}
     p=d.get('profile')
-    if p not in profiles() or d.get('provider')!='colab':abort(400)
+    if p not in profiles() or d.get('provider') not in ('colab','kaggle'):abort(400)
     try:
-        ident=jobs.launch(p,profiles()[p]['email'],d.get('source'),d.get('gpu'))
-    except (ValueError,SyntaxError) as e:
+        ident=jobs.launch(p,profiles()[p]['email'],None,d.get('gpu'),provider=d['provider'],directory=d.get('directory'),command=d.get('command'),hours=d.get('hours',2),username=onboarding.get(p,{}).get('username'))
+    except (ValueError,SyntaxError,OSError) as e:
         return jsonify(error=str(e)),400
     return jsonify(id=ident),202
 @app.post('/api/action')
