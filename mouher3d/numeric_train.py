@@ -1,9 +1,10 @@
 """Numeric-only Nerfstudio 1.1.5 instrumentation (no plots or extra renders)."""
 import json
 import math
+# Initialize Nerfstudio through its normal CLI import path first.
+from nerfstudio.scripts.train import entrypoint
 from nerfstudio.utils import writer
 from nerfstudio.models.splatfacto import SplatfactoModel
-from nerfstudio.scripts.train import entrypoint
 
 PREFIX = "MOUHER_METRICS "
 components = {}
