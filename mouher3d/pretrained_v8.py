@@ -68,6 +68,10 @@ def main():
     p.add_argument("--root",type=Path,default=Path("/content/drive/MyDrive/3Ds"))
     p.add_argument("--product",default="mouher-shirt-001-test-v5-raw")
     p.add_argument("--references",type=int,default=8)
+    p.add_argument("--allow-gaps",action="store_true",help="Preserve original selected frame IDs")
+    p.add_argument("--backend-dir",type=Path,default=Path("/content/mouher-lhmpp"))
+    p.add_argument("--env-dir",type=Path,default=Path("/content/mouher-lhmpp-env"))
+    p.add_argument("--prepare-only",action="store_true",help="Validate images and stage references without downloading models")
     p.add_argument("--frame-ids",nargs="+",type=int)
     p.add_argument("--run",default="lhmpp_v81")
     p.add_argument("--model-path",type=Path)
@@ -77,15 +81,18 @@ def main():
         if not part or Path(part).name!=part or part in (".",".."):
             p.error("Unsafe path")
     log("START V8: locating existing frames")
-    root=a.root/a.product
+    root=a.root.expanduser().resolve()/a.product
     frames=root/"01_frames"
     names=sorted(frames.glob("*.jpg"))
-    if not names or [x.name for x in names]!=[f"{i:06d}.jpg" for i in range(1,len(names)+1)]:
+    if not names or any(len(x.stem)!=6 or not x.stem.isascii() or not x.stem.isdigit() or int(x.stem)<1 for x in names):
+        raise RuntimeError("Expected six-digit positive frame IDs")
+    by_id={int(x.stem):x for x in names}
+    if not a.allow_gaps and list(by_id)!=list(range(1,len(names)+1)):
         raise RuntimeError("Expected complete numbered raw frame sequence")
     if a.frame_ids:
-        if len(set(a.frame_ids))!=len(a.frame_ids) or not 1<=len(a.frame_ids)<=8 or any(i<1 or i>len(names) for i in a.frame_ids):
+        if len(set(a.frame_ids))!=len(a.frame_ids) or not 1<=len(a.frame_ids)<=8 or any(i not in by_id for i in a.frame_ids):
             p.error("Provide 1..8 distinct valid frame IDs")
-        selected=[names[i-1] for i in sorted(a.frame_ids)]
+        selected=[by_id[i] for i in sorted(a.frame_ids)]
     else:
         selected=choose(names,a.references)
     log(f"FRAMES {len(names)} | references: {chr(44).join(x.name for x in selected)}")
@@ -101,6 +108,8 @@ def main():
               "pose_json":str(pose) if pose else None,"pose_hash":file_sha256(pose) if pose else None,
               "mode":"single_pose" if pose else "canonical",
               "source_motion_reconstruction":False}
+    if a.allow_gaps:
+        identity["frame_ids"]=list(by_id)
     manifest=out/"run.json"
     if out.exists() and read_json(manifest)!=identity:
         raise RuntimeError("Run differs; choose another --run")
@@ -120,15 +129,11 @@ def main():
         return
     if target.exists():
         raise RuntimeError("Unverified existing PLY; choose new run")
-    backend=Path("/content/mouher-lhmpp")
-    if not backend.exists():
-        run(["git","clone",UPSTREAM,backend],stage="CLONE BACKEND")
-    run(["git","-C",backend,"checkout","--detach",REV],stage="PIN BACKEND")
-    run(["git","-C",backend,"submodule","update","--init","--recursive"],stage="SUBMODULES")
-    setup=Path(__file__).resolve().parents[1]/"scripts/setup_v8.sh"
-    run(["bash",setup,backend],stage="ENVIRONMENT SETUP")
-    python=Path("/content/mouher-lhmpp-env/bin/python")
     log("START REFERENCE STAGING")
+    from .core import valid_image
+    for src in names:
+        if not valid_image(src):
+            raise RuntimeError(f"Invalid image: {src}")
     refs=out/"references"
     refs.mkdir(exist_ok=True)
     for src in selected:
@@ -137,7 +142,20 @@ def main():
             raise RuntimeError("Reference changed")
         if not dst.exists():
             shutil.copyfile(src,dst)
-    print(f"V8: {len(names)} existing frames; {len(selected)} reconstruction references",flush=True)
+    log(f"VALIDATED {len(names)} images; {len(selected)} reconstruction references")
+    if a.prepare_only:
+        log(f"PREPARE COMPLETE: {refs} (no inference)")
+        return
+    backend=a.backend_dir.expanduser().resolve()
+    env_dir=a.env_dir.expanduser().resolve()
+    if not backend.exists():
+        backend.parent.mkdir(parents=True,exist_ok=True)
+        run(["git","clone",UPSTREAM,backend],stage="CLONE BACKEND")
+    run(["git","-C",backend,"checkout","--detach",REV],stage="PIN BACKEND")
+    run(["git","-C",backend,"submodule","update","--init","--recursive"],stage="SUBMODULES")
+    setup=Path(__file__).resolve().parents[1]/"scripts/setup_v8.sh"
+    run(["bash",setup,backend,env_dir],stage="ENVIRONMENT SETUP")
+    python=env_dir/"bin/python"
     with tempfile.TemporaryDirectory(prefix="mouher-v8-") as tmp:
         ply=Path(tmp)/"avatar.ply"
         cmd=[python,"-u","scripts/inference/to_gs_ply.py","--model_name",MODEL,
