@@ -28,6 +28,7 @@ def main(argv=None):
     p.add_argument("--width", type=int, default=640)
     p.add_argument("--knots", type=int, default=12)
     p.add_argument("--run", default="dynamic_v1")
+    p.add_argument("--foreground", action="store_true")
     a = p.parse_args(argv)
     for name in (a.product, a.run):
         if not name or Path(name).name != name or name in (".", ".."):
@@ -67,6 +68,8 @@ def main(argv=None):
                 "config_sha256": file_sha256(config_path), "geometry_key": report["key"],
                 "frames": frames, "fps": fps, "width": a.width, "knots": a.knots,
                 "source_iterations": a.source_iterations, "iterations": a.iterations}
+    if a.foreground:
+        identity["foreground"] = "deeplab-silhouette-v1"
     manifest = out / "run.json"
     if out.exists() and read_json(manifest) != identity:
         raise RuntimeError("Run identity differs; choose a new --run")
@@ -125,6 +128,21 @@ def main(argv=None):
     for value in base.values():
         if not torch.isfinite(value).all():
             raise RuntimeError("Nonfinite source Gaussians")
+    if a.foreground:
+        from .dynamic_foreground import person_masks, foreground_keep
+        masks = person_masks(observations, out)
+        keep, stats = foreground_keep(base, observations, masks)
+        indices = keep.nonzero().flatten().cpu()
+        import hashlib
+        digest = hashlib.sha256(indices.numpy().tobytes()).hexdigest()
+        stats["indices_sha256"] = digest
+        stats_path = out / "foreground_stats.json"
+        if stats_path.exists() and read_json(stats_path) != stats:
+            raise RuntimeError("Foreground selection changed; use a new run")
+        atomic_json(stats_path, stats)
+        base = {k:v[keep].contiguous() for k,v in base.items()}
+        n = len(base["means"])
+        print(f"FOREGROUND retained {n}/{stats['source']} Gaussians", flush=True)
     # Piecewise-linear displacement and opacity residual at each temporal knot.
     # Zero initialization reproduces V6 at every timestamp before refinement.
     motion = torch.nn.Parameter(torch.zeros(a.knots, n, 4, device="cuda"))
@@ -185,6 +203,9 @@ def main(argv=None):
         i = rng.randrange(len(frames))
         pred = render(i)
         gt = observations[i][-1].to("cuda").float()/255
+        if a.foreground:
+            mask = masks[i].to("cuda")[...,None]
+            gt = torch.where(mask, gt, .5)
         l1 = (pred-gt).abs().mean()
         ssim = structural_similarity_index_measure(pred.permute(2,0,1)[None],
                      gt.permute(2,0,1)[None], data_range=1.0)
