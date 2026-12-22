@@ -5,6 +5,7 @@ from flask import Flask, render_template, request, jsonify, abort
 BASE=Path.home()/'.colab/config'
 app=Flask(__name__)
 from jobs import Jobs
+os.umask(0o077)
 jobs=Jobs(BASE)
 token=secrets.token_urlsafe(32)
 lock=threading.RLock()
@@ -128,7 +129,7 @@ def job_launch():
     p=d.get('profile')
     if p not in profiles() or d.get('provider') not in ('colab','kaggle'):abort(400)
     try:
-        ident=jobs.launch(p,profiles()[p]['email'],None,d.get('gpu'),provider=d['provider'],directory=d.get('directory'),command=d.get('command'),hours=d.get('hours',2),username=onboarding.get(p,{}).get('username'))
+        ident=jobs.launch(p,profiles()[p]['email'],None,d.get('gpu'),provider=d['provider'],directory=d.get('directory'),command=d.get('command'),hours=d.get('hours',2),username=onboarding.get(p,{}).get('username'),dataset=d.get('dataset'),setup=d.get('setup'),output=d.get('output'))
     except (ValueError,SyntaxError,OSError) as e:
         return jsonify(error=str(e)),400
     return jsonify(id=ident),202

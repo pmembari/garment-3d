@@ -55,9 +55,20 @@ class Jobs:
         with self.lock:
             return copy.deepcopy(list(self.items.values()))
 
-    def launch(self, profile, email, source, gpu, provider="colab", directory=None, command=None, hours=2, username=None):
+    def launch(self, profile, email, source, gpu, provider="colab", directory=None, command=None, hours=2, username=None, dataset=None, setup=None, output=None):
         if provider not in ("colab", "kaggle") or not isinstance(hours, (int, float)) or not 0 < hours <= 12:
             raise ValueError("Invalid provider or time limit.")
+        managed = bool(dataset or setup or output)
+        if managed and (provider != 'colab' or not directory):
+            raise ValueError('Data transfer and setup require a Colab project job.')
+        if dataset:
+            dataset = Path(dataset).expanduser().resolve()
+            if not dataset.is_dir() or dataset in (Path.home(), Path('/')):
+                raise ValueError('Choose a specific dataset directory.')
+        if output:
+            output = Path(output).expanduser().resolve()
+            if output.exists() and not output.is_dir():
+                raise ValueError('Output must be a directory.')
         if directory is not None:
             if not isinstance(directory, str) or not directory.strip():
                 raise ValueError("Enter a project directory.")
@@ -66,7 +77,7 @@ class Jobs:
                 raise ValueError("Choose a specific existing project directory.")
             if not isinstance(command, str) or not command.strip():
                 raise ValueError("Enter a shell command.")
-            source = self.package(root, command, hours)
+            source = self.package(root, command, hours) if not managed else 'pass'
         if provider == "kaggle" and not re.fullmatch(r"[a-zA-Z0-9_-]+", username or ""):
             raise ValueError("Reconnect Kaggle to establish its username first.")
         if not isinstance(source, str) or not source.strip() or len(source) > 40_000_000:
@@ -82,10 +93,10 @@ class Jobs:
             self.items[ident] = dict(id=ident, profile=profile, provider=provider, gpu=gpu, status="Queued", log="", created=time.time(),
                 name=root.name if directory is not None else "Python job", hours=hours,
                 stages=[dict(id=k, label=v, status="Pending", depends_on=[steps[i-1][0]] if i else [])
-                        for steps in [[("verify","Verify account"),("cli","Check CLI"),("provision","Provision runtime"),("execute","Execute workload"),("cleanup","Release runtime")] if provider=="colab" else [("prepare","Prepare submission"),("submit","Submit notebook"),("execute","Monitor remote execution")]]
+                        for steps in [[("verify","Verify account"),("cli","Check CLI"),("provision","Provision runtime"),*([("upload","Upload project and data"),("setup","Setup environment")] if managed else []),("execute","Execute workload"),*([("download","Download artifacts")] if managed else []),("cleanup","Release runtime")] if provider=="colab" else [("prepare","Prepare submission"),("submit","Submit notebook"),("execute","Monitor remote execution")]]
                         for i,(k,v) in enumerate(steps)])
             self.persist(ident)
-        threading.Thread(target=self.execute, args=(ident, profile, email, source, gpu, provider, username), daemon=True).start()
+        threading.Thread(target=self.execute, args=(ident, profile, email, source, gpu, provider, username, (root, command, dataset, setup, output) if managed else None), daemon=True).start()
         return ident
 
     def update(self, ident, **fields):
@@ -108,7 +119,7 @@ class Jobs:
             logs = job.setdefault("stage_logs", {})
             logs[key] = logs.get(key, "") + line
 
-    def execute(self, ident, profile, email, source, gpu, provider, username):
+    def execute(self, ident, profile, email, source, gpu, provider, username, managed=None):
         import tempfile
         prefix = [str(self.base / "bin/gpu-account"), profile, provider]
         try:
@@ -122,6 +133,9 @@ class Jobs:
             if r.returncode or not m or m[1].casefold() != email.casefold():
                 raise RuntimeError("Account identity could not be verified.")
             self.stage(ident, "verify", "Completed")
+            if managed:
+                self.managed_colab(ident, prefix, gpu, *managed)
+                return
             self.stage(ident, "cli", "Running")
             self.update(ident, status="Checking CLI")
             r = subprocess.run(prefix + ["run", "--help"], capture_output=True, text=True, timeout=30)
@@ -173,6 +187,10 @@ class Jobs:
                 self.active.discard(profile)
                 self.items[ident]["ended"] = time.time()
                 self.persist(ident)
+
+    def managed_colab(self, ident, prefix, gpu, root, command, dataset, setup, output):
+        from transfers import run_colab
+        run_colab(self, ident, prefix, gpu, root, command, dataset, setup, output)
 
     @staticmethod
     def package(root, command, hours):
