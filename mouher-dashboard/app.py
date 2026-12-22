@@ -66,6 +66,13 @@ def check(p,v,refresh=False):
                     if 'gpu' in line.lower():
                         m=re.search(r'(?:remaining|available)\s*[:=]?\s*([\d.]+)\s*(?:h|hours)\b',line,re.I) or re.search(r'([\d.]+)\s*(?:h|hours)\s*(?:remaining|available)',line,re.I)
                         if m:s['remaining_hours']=float(m[1]);s['quota']=m[1]+' h';break
+                if s['remaining_hours'] is None:
+                    for line in out.splitlines():
+                        m=re.match(r'^\s*GPU\s+([\d.]+)h\s+([\d.]+)h\s+([\d.]+)h(?:\s+(\S+))?',line,re.I)
+                        if m:
+                            s['remaining_hours']=float(m[2])
+                            s['quota']=f"{m[2]} / {m[3]} h (unverified identity)"
+                            break
                 if s['remaining_hours'] is None:s['quota']='See quota details'
             rc,out=run(p,v,['kernels','list','--mine']); s['sessions']=out.strip()[:4000] if rc==0 else 'Unavailable'
         log(p,v+' check: '+s['status'])
