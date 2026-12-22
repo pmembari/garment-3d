@@ -9,6 +9,8 @@ import subprocess
 import threading
 import time
 import uuid
+import copy
+import sqlite3
 from pathlib import Path
 
 class Jobs:
@@ -17,10 +19,38 @@ class Jobs:
         self.lock = threading.Lock()
         self.items = {}
         self.active = set()
+        self.base.mkdir(parents=True, exist_ok=True)
+        self.db = self.base / "jobs.sqlite3"
+        with sqlite3.connect(self.db) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+            for ident, payload in db.execute("SELECT id,payload FROM jobs"):
+                job = json.loads(payload)
+                if job["status"] not in ("Completed", "Failed", "Interrupted", "Remote status unavailable"):
+                    job["status"] = "Interrupted"
+                    for stage in job.get("stages", []):
+                        if stage["status"] == "Running":
+                            stage.update(status="Unknown", ended=time.time())
+                self.items[ident] = job
+        for ident in self.items:
+            self.persist(ident)
+
+    def persist(self, ident):
+        with sqlite3.connect(self.db) as db:
+            db.execute("INSERT OR REPLACE INTO jobs VALUES (?,?)", (ident, json.dumps(self.items[ident])))
+
+    def stage(self, ident, key, status):
+        with self.lock:
+            for stage in self.items[ident]["stages"]:
+                if stage["id"] == key:
+                    stage["status"] = status
+                    stage["started" if status == "Running" else "ended"] = time.time()
+                    break
+            self.persist(ident)
+
 
     def snapshot(self):
         with self.lock:
-            return [dict(j) for j in self.items.values()]
+            return copy.deepcopy(list(self.items.values()))
 
     def launch(self, profile, email, source, gpu, provider="colab", directory=None, command=None, hours=2, username=None):
         if provider not in ("colab", "kaggle") or not isinstance(hours, (int, float)) or not 0 < hours <= 12:
@@ -46,17 +76,24 @@ class Jobs:
                 raise ValueError("A job is already running for this profile.")
             ident = uuid.uuid4().hex
             self.active.add(profile)
-            self.items[ident] = dict(id=ident, profile=profile, provider=provider, gpu=gpu, status="Queued", log="", created=time.time())
+            self.items[ident] = dict(id=ident, profile=profile, provider=provider, gpu=gpu, status="Queued", log="", created=time.time(),
+                name=root.name if directory is not None else "Python job", hours=hours,
+                stages=[dict(id=k, label=v, status="Pending", depends_on=[steps[i-1][0]] if i else [])
+                        for steps in [[("verify","Verify account"),("cli","Check CLI"),("provision","Provision runtime"),("execute","Execute workload"),("cleanup","Release runtime")] if provider=="colab" else [("prepare","Prepare submission"),("submit","Submit notebook"),("execute","Monitor remote execution")]]
+                        for i,(k,v) in enumerate(steps)])
+            self.persist(ident)
         threading.Thread(target=self.execute, args=(ident, profile, email, source, gpu, provider, username), daemon=True).start()
         return ident
 
     def update(self, ident, **fields):
         with self.lock:
             self.items[ident].update(fields)
+            self.persist(ident)
 
     def append(self, ident, line):
         with self.lock:
             self.items[ident]["log"] = (self.items[ident]["log"] + line)[-60000:]
+            self.persist(ident)
 
     def execute(self, ident, profile, email, source, gpu, provider, username):
         import tempfile
@@ -65,11 +102,14 @@ class Jobs:
             if provider == "kaggle":
                 self.kaggle(ident, prefix, source, gpu, username)
                 return
+            self.stage(ident, "verify", "Running")
             self.update(ident, status="Verifying account")
             r = subprocess.run(prefix + ["whoami"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90)
             m = re.search(r"^Email:\s*(\S+)", r.stdout, re.M)
             if r.returncode or not m or m[1].casefold() != email.casefold():
                 raise RuntimeError("Account identity could not be verified.")
+            self.stage(ident, "verify", "Completed")
+            self.stage(ident, "cli", "Running")
             self.update(ident, status="Checking CLI")
             r = subprocess.run(prefix + ["run", "--help"], capture_output=True, text=True, timeout=30)
             if r.returncode:
@@ -83,18 +123,41 @@ class Jobs:
             with tempfile.TemporaryDirectory(prefix="mouher-job-") as tmp:
                 script = Path(tmp) / "job.py"
                 script.write_text(source)
+                self.stage(ident, "cli", "Completed")
+                self.stage(ident, "provision", "Running")
                 self.update(ident, status="Running")
                 with subprocess.Popen(prefix + ["run", *args, str(script)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
                     for line in proc.stdout:
                         self.append(ident, line)
+                        if "[colab] Session READY" in line:
+                            self.stage(ident, "provision", "Completed")
+                            self.stage(ident, "execute", "Running")
+                        elif "[colab] Stopping session" in line:
+                            self.stage(ident, "cleanup", "Running")
+                        elif "[colab] Session terminated" in line:
+                            self.stage(ident, "cleanup", "Completed")
                     rc = proc.wait()
+                for job in self.snapshot():
+                    if job["id"] == ident:
+                        for node in job["stages"]:
+                            if node["status"] == "Running":
+                                self.stage(ident, node["id"], ("Completed" if rc == 0 else "Failed") if node["id"] == "execute" else "Unknown")
+                            elif node["status"] == "Pending":
+                                self.stage(ident, node["id"], "Unknown")
                 self.update(ident, status="Completed" if rc == 0 else "Failed", exit_code=rc)
         except Exception as exc:
             self.append(ident, "\n" + str(exc) + "\n")
+            for job in self.snapshot():
+                if job["id"] == ident:
+                    for node in job["stages"]:
+                        if node["status"] == "Running":
+                            self.stage(ident, node["id"], "Failed")
             self.update(ident, status="Failed")
         finally:
             with self.lock:
                 self.active.discard(profile)
+                self.items[ident]["ended"] = time.time()
+                self.persist(ident)
 
     @staticmethod
     def package(root, command, hours):
@@ -122,6 +185,7 @@ class Jobs:
 
     def kaggle(self, ident, prefix, source, gpu, username):
         import tempfile
+        self.stage(ident, "prepare", "Running")
         slug = "mouher-" + ident[:12]
         ref = username + "/" + slug
         with tempfile.TemporaryDirectory(prefix="mouher-kaggle-") as tmp:
@@ -134,20 +198,26 @@ class Jobs:
                 if "--accelerator" not in help_result.stdout:
                     raise RuntimeError("Installed Kaggle CLI does not advertise accelerator selection.")
                 args += ["--accelerator", {"T4":"NvidiaTeslaT4","T4x2":"NvidiaTeslaT4x2","P100":"NvidiaTeslaP100"}[gpu]]
+            self.stage(ident, "prepare", "Completed")
+            self.stage(ident, "submit", "Running")
             self.update(ident, status="Submitting", remote_ref=ref)
             r = subprocess.run(prefix+args, capture_output=True,text=True,timeout=180)
             self.append(ident,r.stdout+r.stderr)
             if r.returncode:
                 raise RuntimeError("Kaggle submission failed.")
+            self.stage(ident, "submit", "Completed")
+            self.stage(ident, "execute", "Running")
             self.update(ident,status="Submitted")
             while True:
                 time.sleep(20)
                 r = subprocess.run(prefix+["kernels","status",ref],capture_output=True,text=True,timeout=60)
                 self.append(ident,r.stdout+r.stderr)
                 if r.returncode:
+                    self.stage(ident, "execute", "Unknown")
                     self.update(ident,status="Remote status unavailable")
                     return
                 match = re.search(r"\b(complete|error|cancelled|canceled)\b",r.stdout,re.I)
                 if match:
+                    self.stage(ident, "execute", "Completed" if match[1].lower()=="complete" else "Failed")
                     self.update(ident,status="Completed" if match[1].lower()=="complete" else "Failed")
                     return
