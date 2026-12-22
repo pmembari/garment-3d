@@ -194,7 +194,7 @@ def find_compile_directory():
     return max(dirs, key=lambda x: x.stat().st_mtime).parent if dirs else None
 
 
-def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
+def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None, numeric=False, validation=False):
     """Live heartbeats, actual Ninja progress, and training iteration counters."""
     command = [str(x) for x in command]
     variables = os.environ.copy()
@@ -217,11 +217,12 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
         start_new_session=True, errors="replace"
     )
     bar = None
-    if tqdm is not None:
+    if tqdm is not None and not numeric:
         bar = tqdm(total=total, initial=starting if total else 0,
                    desc=f"Mouher {stage}", unit="iter" if stage == "train" else "job",
                    dynamic_ncols=True, mininterval=1, leave=True, file=sys.stderr)
     last_persist = started
+    metrics = {}
 
     def heartbeat():
         nonlocal last_progress, last_advance, build_total
@@ -267,6 +268,8 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                         }
                     except (OSError, subprocess.SubprocessError):
                         snapshot["compiler_workers"] = {}
+                if numeric:
+                    snapshot["metrics"] = dict(metrics)
                 telemetry.update(**snapshot)
                 gauge = (f"{done}/{effective_total} ({done*100/effective_total:.1f}%)"
                          if known and effective_total else "unknown")
@@ -274,6 +277,8 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                     bar.set_postfix_str(
                         f"GPU={snapshot.get('gpu_util_pct','?')}% "
                         f"VRAM={snapshot.get('gpu_vram_mib','?')}MiB", refresh=True)
+                if numeric:
+                    print("MOUHER_DASHBOARD " + json.dumps({**snapshot, "validation": validation}), flush=True)
                 telemetry.note(
                     f"HEARTBEAT {stage} elapsed={_duration(elapsed)} progress={gauge} "
                     f"ETA={_duration(estimated)} gpu={snapshot.get('gpu_util_pct','?')}% "
@@ -289,8 +294,23 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
     try:
         # Some CLI tools redraw a single terminal line using carriage returns.
         for raw in process.stdout:
-            telemetry.write(raw)
+            if numeric:
+                with telemetry.lock, telemetry.local_log_path.open("a", encoding="utf-8") as f:
+                    f.write(raw)
+            else:
+                telemetry.write(raw)
             clean = ANSI.sub("", raw)
+            if numeric and clean.startswith("MOUHER_METRICS "):
+                try:
+                    record = json.loads(clean[len("MOUHER_METRICS "):])
+                    with progress_lock:
+                        metrics[record["group"]] = record
+                        if record["group"].startswith("Train"):
+                            last_progress = max(last_progress, int(record["step"]))
+                            last_advance = time.monotonic()
+                    telemetry.event("metrics", **record)
+                except (ValueError, KeyError, TypeError):
+                    pass
             found = parse_build(clean) if stage == "compile" else None
             step = parse_step(clean, total) if stage == "train" and total else None
             with progress_lock:
@@ -339,6 +359,9 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
         telemetry.sync_log()
         if bar is not None:
             bar.close()
+    if numeric:
+        telemetry.update(metrics=metrics)
+        print("MOUHER_DASHBOARD " + json.dumps({**telemetry.state, "metrics": metrics, "validation": validation, "finished": code == 0}), flush=True)
     if code != 0:
         telemetry.update(status="failed", exit_code=code, stage=stage)
         telemetry.event("failed", stage=stage, exit_code=code)
@@ -470,6 +493,7 @@ def main(argv=None):
     p.add_argument("--profile", choices=["baseline", "high-quality"], default="baseline")
     p.add_argument("--max-jobs", type=int, default=2)
     p.add_argument("--heartbeat", type=int, default=15)
+    p.add_argument("--validation", action="store_true", help="Hold out every tenth raw view in a separate run")
     p.add_argument("--export", action="store_true", help="Export real Gaussian PLY after training")
     p.add_argument("--foreground-v3", action="store_true", help="Use V3 mask-aware training, separate from V2")
     p.add_argument("--raw-all-frames", action="store_true", help="Use every COLMAP-registered raw image for training")
@@ -481,6 +505,8 @@ def main(argv=None):
     method, model_options, parser_options = quality_options(args.profile)
     if args.profile == "high-quality" and (not args.raw_all_frames or args.run_dir is not None):
         p.error("high-quality requires --raw-all-frames and uses its own isolated run directory")
+    if args.validation and args.profile != "high-quality":
+        p.error("--validation requires high-quality profile")
     if args.iterations < 1 or args.max_jobs < 1:
         p.error("iterations and max-jobs must be positive")
     root = args.root / args.product
@@ -516,6 +542,9 @@ def main(argv=None):
     if args.profile == "high-quality":
         # Separate run tree prevents loading or overwriting V5 baseline checkpoints.
         args.run_dir = root / "07_training/quality_runs" / f"hq_{args.iterations}"
+        if args.validation:
+            args.run_dir = args.run_dir.with_name(args.run_dir.name + "_val")
+            parser_options += ["--eval-mode", "interval", "--eval-interval", "10"]
         profile_manifest = args.run_dir / "profile.json"
         identity = {"profile": args.profile, "iterations": args.iterations,
                     "geometry_key": report["key"], "images": selected,
@@ -574,10 +603,16 @@ def main(argv=None):
         ]
         run_logged(compile_cmd, telemetry, "compile",
                    env={"NINJA_STATUS": "[%f/%t] ", "VERBOSE": "1"})
-        cmd = ["ns-train", method, "--max-num-iterations", str(args.iterations),
+        remaining = args.iterations - (checkpoint_step(checkpoint) + 1 if checkpoint else 0)
+        cmd = ["ns-train", method, "--max-num-iterations", str(remaining if args.profile == "high-quality" else args.iterations),
                "--steps-per-save", "500", "--output-dir", str(output),
                "--viewer.quit-on-train-completion", "True"]
         cmd.extend(model_options)
+        if args.profile == "high-quality":
+            cmd[:1] = [sys.executable, "-u", "-m", "mouher3d.numeric_train"]
+            cmd.extend(["--logging.steps-per-log", "100",
+                        "--steps-per-eval-image", "1000",
+                        "--steps-per-eval-all-images", "0"])
         if checkpoint:
             # Nerfstudio load-dir points at the directory containing model checkpoints.
             cmd.extend(["--load-dir", str(checkpoint.parent)])
@@ -587,14 +622,15 @@ def main(argv=None):
             cmd.extend(["--pipeline.model.background-color", "black"])
         cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
         cmd.extend(parser_options)
-        if args.raw_all_frames:
+        if args.raw_all_frames and not args.validation:
             # Nerfstudio otherwise holds out part of the registered image set.
             cmd.extend(["--eval-mode", "all"])
         if args.foreground_v3:
             # ColmapDataParserConfig.masks_path, not a method-level flag.
             cmd.extend(["--masks-path", "masks"])
         run_logged(cmd, telemetry, "train", total=args.iterations,
-                   starting=checkpoint_step(checkpoint))
+                   starting=checkpoint_step(checkpoint), numeric=args.profile == "high-quality",
+                   validation=args.validation)
     config_candidates = list(output.rglob("config.yml"))
     if not config_candidates:
         raise RuntimeError(f"No training config found in {output}")
