@@ -36,7 +36,6 @@ def main(argv=None):
         p.error("Invalid training parameters")
     import torch
     import torch.nn.functional as F
-    import numpy as np
     # Match the successful ns-train initialization order.
     from nerfstudio.scripts.train import entrypoint  # noqa: F401
     from nerfstudio.utils.eval_utils import eval_setup
@@ -176,6 +175,8 @@ def main(argv=None):
 
     # V6 has seen all views, so report reconstruction metrics, never independent validation.
     rng = random.Random(42)
+    for _ in range(step0):
+        rng.randrange(len(frames))
     metrics_path = out / "metrics.jsonl"
     import json
     from torchmetrics.functional.image import structural_similarity_index_measure
@@ -195,6 +196,8 @@ def main(argv=None):
         loss.backward()
         opt.step()
         if (step+1)%100 == 0 or step+1 == a.iterations:
+            if not torch.isfinite(loss):
+                raise RuntimeError("Nonfinite loss; previous checkpoint preserved")
             psnr = -10*torch.log10((pred.detach()-gt).square().mean().clamp_min(1e-10))
             row = {"step":step+1,"loss":float(loss.detach()),"l1":float(l1.detach()),
                    "ssim":float(ssim.detach()),"psnr":float(psnr),
