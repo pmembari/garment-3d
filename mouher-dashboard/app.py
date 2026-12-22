@@ -4,6 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, render_template, request, jsonify, abort
 BASE=Path.home()/'.colab/config'
 app=Flask(__name__)
+from jobs import Jobs
+jobs=Jobs(BASE)
 token=secrets.token_urlsafe(32)
 lock=threading.RLock()
 pool=ThreadPoolExecutor(4)
@@ -117,6 +119,19 @@ def index():return render_template('index.html',token=token)
 @app.get('/api/state')
 def state():
     with lock:return jsonify(profiles=profiles(),states=states,events=events,busy=list(busy),auto=auto,next_refresh=next_refresh,onboarding=onboarding)
+@app.get('/api/jobs')
+def job_list():
+    return jsonify(jobs=jobs.snapshot())
+@app.post('/api/jobs')
+def job_launch():
+    d=request.get_json() or {}
+    p=d.get('profile')
+    if p not in profiles() or d.get('provider')!='colab':abort(400)
+    try:
+        ident=jobs.launch(p,profiles()[p]['email'],d.get('source'),d.get('gpu'))
+    except (ValueError,SyntaxError) as e:
+        return jsonify(error=str(e)),400
+    return jsonify(id=ident),202
 @app.post('/api/action')
 def action():
     global auto,next_refresh
