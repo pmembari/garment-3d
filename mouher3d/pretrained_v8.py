@@ -5,6 +5,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from datetime import datetime
 from pathlib import Path
 from .core import atomic_json, file_sha256, read_json
 
@@ -12,9 +15,47 @@ UPSTREAM = "https://github.com/aigc3d/LHM-plusplus.git"
 REV = "906b5d9fb967ab42efb92f6fa55bf22cac86b653"
 MODEL = "LHMPP-700M-SMPLX-FREE"
 
-def run(args, cwd=None, env=None):
-    print("V8:", " ".join(map(str,args)), flush=True)
-    subprocess.run(list(map(str,args)), cwd=cwd, env=env, check=True)
+LOG = None
+LOG_LOCK = threading.Lock()
+
+def log(message):
+    line = f"[{datetime.now().strftime('%H:%M:%S')}] {message}"
+    with LOG_LOCK:
+        print(line, flush=True)
+        if LOG is not None:
+            with LOG.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+
+def run(args, cwd=None, env=None, stage="COMMAND"):
+    command = list(map(str,args))
+    log(f"START {stage}: {' '.join(command)}")
+    child_env = dict(os.environ if env is None else env)
+    child_env["PYTHONUNBUFFERED"] = "1"
+    child_env["PIP_PROGRESS_BAR"] = "off"
+    started = time.monotonic()
+    stop = threading.Event()
+    def heartbeat():
+        while not stop.wait(10):
+            log(f"HEARTBEAT {stage} | elapsed {int(time.monotonic()-started)}s | running")
+    proc = subprocess.Popen(command, cwd=cwd, env=child_env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, bufsize=1,
+                            errors="replace")
+    watcher = threading.Thread(target=heartbeat, daemon=True)
+    watcher.start()
+    try:
+        for line in proc.stdout:
+            log(line.rstrip())
+        code = proc.wait()
+    except BaseException:
+        proc.terminate()
+        proc.wait()
+        raise
+    finally:
+        stop.set()
+        watcher.join()
+    log(f"END {stage} | exit={code} | elapsed={int(time.monotonic()-started)}s")
+    if code:
+        raise subprocess.CalledProcessError(code, command)
 
 def choose(names, count):
     if not 1 <= count <= min(8,len(names)):
@@ -22,6 +63,7 @@ def choose(names, count):
     return [names[round(i*(len(names)-1)/max(1,count-1))] for i in range(count)] if count>1 else [names[len(names)//2]]
 
 def main():
+    global LOG
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root",type=Path,default=Path("/content/drive/MyDrive/3Ds"))
     p.add_argument("--product",default="mouher-shirt-001-test-v5-raw")
@@ -34,6 +76,7 @@ def main():
     for part in (a.product,a.run):
         if not part or Path(part).name!=part or part in (".",".."):
             p.error("Unsafe path")
+    log("START V8: locating existing frames")
     root=a.root/a.product
     frames=root/"01_frames"
     names=sorted(frames.glob("*.jpg"))
@@ -45,6 +88,7 @@ def main():
         selected=[names[i-1] for i in sorted(a.frame_ids)]
     else:
         selected=choose(names,a.references)
+    log(f"FRAMES {len(names)} | references: {chr(44).join(x.name for x in selected)}")
     pose=a.pose_json.resolve() if a.pose_json else None
     if pose and not pose.is_file():
         raise FileNotFoundError(pose)
@@ -62,6 +106,8 @@ def main():
         raise RuntimeError("Run differs; choose another --run")
     if not manifest.exists():
         atomic_json(manifest,identity)
+    LOG=out/"pipeline.log"
+    log("V8 manifest ready")
     target=out/"avatar.ply"
     def valid_ply(path):
         if not path.is_file() or path.stat().st_size<1024:
@@ -76,12 +122,13 @@ def main():
         raise RuntimeError("Unverified existing PLY; choose new run")
     backend=Path("/content/mouher-lhmpp")
     if not backend.exists():
-        run(["git","clone",UPSTREAM,backend])
-    run(["git","-C",backend,"checkout","--detach",REV])
-    run(["git","-C",backend,"submodule","update","--init","--recursive"])
+        run(["git","clone",UPSTREAM,backend],stage="CLONE BACKEND")
+    run(["git","-C",backend,"checkout","--detach",REV],stage="PIN BACKEND")
+    run(["git","-C",backend,"submodule","update","--init","--recursive"],stage="SUBMODULES")
     setup=Path(__file__).resolve().parents[1]/"scripts/setup_v8.sh"
-    run(["bash",setup,backend])
+    run(["bash",setup,backend],stage="ENVIRONMENT SETUP")
     python=Path("/content/mouher-lhmpp-env/bin/python")
+    log("START REFERENCE STAGING")
     refs=out/"references"
     refs.mkdir(exist_ok=True)
     for src in selected:
@@ -103,12 +150,13 @@ def main():
         env=os.environ.copy()
         env["PYTHONUNBUFFERED"]="1"
         env["PATH"]=str(python.parent)+":"+env["PATH"]
-        run(cmd,cwd=backend,env=env)
+        run(cmd,cwd=backend,env=env,stage="WEIGHTS / INFERENCE / PLY EXPORT")
         if not valid_ply(ply):
             raise RuntimeError("Upstream did not produce expected Gaussian PLY")
         pending=out/"avatar.pending.ply"
         shutil.copyfile(ply,pending)
         os.replace(pending,target)
+    log("PLY validation passed")
     atomic_json(out/"completed.json",{"sha256":file_sha256(target),"mode":identity["mode"]})
     print("V8 COMPLETE:",target,flush=True)
 
