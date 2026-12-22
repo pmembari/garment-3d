@@ -45,6 +45,9 @@ class Jobs:
                     stage["status"] = status
                     stage["started" if status == "Running" else "ended"] = time.time()
                     break
+            if status == "Running":
+                self.items[ident]["log_stage"] = key
+            self._append_locked(ident, f"[{key}] {status}\n", key)
             self.persist(ident)
 
 
@@ -92,8 +95,15 @@ class Jobs:
 
     def append(self, ident, line):
         with self.lock:
-            self.items[ident]["log"] = (self.items[ident]["log"] + line)[-60000:]
+            self._append_locked(ident, line, self.items[ident].get("log_stage"))
             self.persist(ident)
+
+    def _append_locked(self, ident, line, key):
+        job = self.items[ident]
+        job["log"] += line
+        if key:
+            logs = job.setdefault("stage_logs", {})
+            logs[key] = logs.get(key, "") + line
 
     def execute(self, ident, profile, email, source, gpu, provider, username):
         import tempfile
