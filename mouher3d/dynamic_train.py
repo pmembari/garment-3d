@@ -111,7 +111,8 @@ def main(argv=None):
         view = torch.eye(4, device="cuda")[None]
         view[:, :3, :3] = R.transpose(1,2)
         view[:, :3, 3:4] = -R.transpose(1,2) @ T
-        observations.append((view, cam.get_intrinsics_matrices(), w, h, rgb))
+        K = cam.get_intrinsics_matrices().to(device=view.device, dtype=view.dtype).contiguous()
+        observations.append((view.contiguous(), K, w, h, rgb))
     base = {k: v.detach().clone() for k,v in model.gauss_params.items()}
     degree = int(model.config.sh_degree)
     if degree < 1:
