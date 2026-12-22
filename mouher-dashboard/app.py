@@ -1,4 +1,4 @@
-import json, os, re, secrets, subprocess, threading, time
+import json, os, re, secrets, subprocess, threading, time, shutil
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, render_template, request, jsonify, abort
@@ -120,6 +120,26 @@ def index():return render_template('index.html',token=token)
 @app.get('/api/state')
 def state():
     with lock:return jsonify(profiles=profiles(),states=states,events=events,busy=list(busy),auto=auto,next_refresh=next_refresh,onboarding=onboarding)
+@app.get('/api/health')
+def health():
+    checks = [{'name': name, 'ready': bool(shutil.which(name))} for name in ('ssh-keygen','ssh','git','uv','colab','kaggle')]
+    checks.append({'name':'Account controller','ready':os.access(BASE/'bin/gpu-account',os.X_OK)})
+    checks.append({'name':'Account configuration','ready':(BASE/'accounts.json').is_file()})
+    return jsonify(checks=checks, disk_free_gb=round(shutil.disk_usage(Path.home()).free/1024**3,1))
+
+@app.post('/api/directories')
+def directories():
+    d=request.get_json() or {}
+    home=Path.home().resolve()
+    try:
+        root=Path(d.get('path') or home).expanduser().resolve()
+        if not root.is_relative_to(home) or not root.is_dir():
+            raise ValueError('Choose an existing directory inside your home folder.')
+        children=sorted((p for p in root.iterdir() if not p.name.startswith('.') and not p.is_symlink() and p.is_dir()),key=lambda p:p.name.casefold())
+        return jsonify(path=str(root),parent=str(root.parent) if root!=home else None,children=[{'name':p.name,'path':str(p)} for p in children[:1000]])
+    except (OSError,ValueError,TypeError) as e:
+        return jsonify(error=str(e)),400
+
 @app.get('/api/jobs')
 def job_list():
     return jsonify(jobs=jobs.snapshot())
