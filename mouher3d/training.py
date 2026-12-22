@@ -446,11 +446,28 @@ def _find_runs(root):
     )
 
 
+def quality_options(profile):
+    """Explicit, version-pinned Splatfacto options; legacy defaults untouched."""
+    if profile == "baseline":
+        return "splatfacto", [], []
+    if profile != "high-quality":
+        raise ValueError(f"Unknown training profile: {profile}")
+    return "splatfacto-big", [
+        "--pipeline.model.num-downscales", "0",
+        "--pipeline.model.cull-alpha-thresh", "0.005",
+        "--pipeline.model.densify-grad-thresh", "0.0005",
+        "--pipeline.model.stop-split-at", "15000",
+        "--pipeline.model.use-scale-regularization", "True",
+        "--pipeline.model.rasterize-mode", "classic",
+    ], ["--downscale-factor", "1"]
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Resume Mouher V2 from approved COLMAP data.")
     p.add_argument("--root", type=Path, default=Path("/content/drive/MyDrive/3Ds"))
     p.add_argument("--product", default="mouher-shirt-001-test-v2")
-    p.add_argument("--iterations", type=int, default=7000)
+    p.add_argument("--iterations", type=int, default=None)
+    p.add_argument("--profile", choices=["baseline", "high-quality"], default="baseline")
     p.add_argument("--max-jobs", type=int, default=2)
     p.add_argument("--heartbeat", type=int, default=15)
     p.add_argument("--export", action="store_true", help="Export real Gaussian PLY after training")
@@ -459,6 +476,11 @@ def main(argv=None):
     p.add_argument("--run-dir", type=Path, default=None,
                    help="Specific existing training run; defaults to latest run with checkpoint")
     args = p.parse_args(argv)
+    if args.iterations is None:
+        args.iterations = 30000 if args.profile == "high-quality" else 7000
+    method, model_options, parser_options = quality_options(args.profile)
+    if args.profile == "high-quality" and (not args.raw_all_frames or args.run_dir is not None):
+        p.error("high-quality requires --raw-all-frames and uses its own isolated run directory")
     if args.iterations < 1 or args.max_jobs < 1:
         p.error("iterations and max-jobs must be positive")
     root = args.root / args.product
@@ -491,6 +513,19 @@ def main(argv=None):
     os.environ["TORCH_CUDA_ARCH_LIST"] = "7.5"
     os.environ["PYTHONUNBUFFERED"] = "1"
 
+    if args.profile == "high-quality":
+        # Separate run tree prevents loading or overwriting V5 baseline checkpoints.
+        args.run_dir = root / "07_training/quality_runs" / f"hq_{args.iterations}"
+        profile_manifest = args.run_dir / "profile.json"
+        identity = {"profile": args.profile, "iterations": args.iterations,
+                    "geometry_key": report["key"], "images": selected,
+                    "method": method, "model_options": model_options,
+                    "parser_options": parser_options}
+        if args.run_dir.exists():
+            if read_json(profile_manifest, {}) != identity:
+                raise RuntimeError("High-quality run identity mismatch; refusing to reuse checkpoints")
+        else:
+            atomic_json(profile_manifest, identity)
     runs = [args.run_dir] if args.run_dir else _find_runs(root)
     resume_dir = None
     checkpoint = None
@@ -516,6 +551,7 @@ def main(argv=None):
     telemetry.note(f"REUSE geometry={report['registered']}/{report['expected']} "
                    f"points={report['point_count']} images={len(selected)}")
     telemetry.note("TRAINING existing pose dataset; no extraction/segmentation/COLMAP in this stage")
+    telemetry.note(f"PROFILE={args.profile} method={method} model_options={model_options} parser_options={parser_options}")
     telemetry.note(f"RUN_DIR={output} checkpoint={checkpoint or 'none'}")
     telemetry.update(run_directory=str(output), dataset=str(local_dataset), drive_dataset=str(dataset),
                      checkpoint=str(checkpoint) if checkpoint else None)
@@ -538,9 +574,10 @@ def main(argv=None):
         ]
         run_logged(compile_cmd, telemetry, "compile",
                    env={"NINJA_STATUS": "[%f/%t] ", "VERBOSE": "1"})
-        cmd = ["ns-train", "splatfacto", "--max-num-iterations", str(args.iterations),
+        cmd = ["ns-train", method, "--max-num-iterations", str(args.iterations),
                "--steps-per-save", "500", "--output-dir", str(output),
                "--viewer.quit-on-train-completion", "True"]
+        cmd.extend(model_options)
         if checkpoint:
             # Nerfstudio load-dir points at the directory containing model checkpoints.
             cmd.extend(["--load-dir", str(checkpoint.parent)])
@@ -549,6 +586,7 @@ def main(argv=None):
             # Model-level options precede the dataparser subcommand.
             cmd.extend(["--pipeline.model.background-color", "black"])
         cmd.extend(["colmap", "--data", str(local_dataset), "--colmap-path", "sparse/0"])
+        cmd.extend(parser_options)
         if args.raw_all_frames:
             # Nerfstudio otherwise holds out part of the registered image set.
             cmd.extend(["--eval-mode", "all"])
