@@ -5,7 +5,6 @@ import json
 import base64
 import tarfile
 import io
-import shlex
 import subprocess
 import threading
 import time
@@ -27,6 +26,8 @@ class Jobs:
         if provider not in ("colab", "kaggle") or not isinstance(hours, (int, float)) or not 0 < hours <= 12:
             raise ValueError("Invalid provider or time limit.")
         if directory is not None:
+            if not isinstance(directory, str) or not directory.strip():
+                raise ValueError("Enter a project directory.")
             root = Path(directory).expanduser().resolve()
             if not root.is_dir() or root in (Path.home(), Path("/")):
                 raise ValueError("Choose a specific existing project directory.")
@@ -146,7 +147,7 @@ class Jobs:
                 if r.returncode:
                     self.update(ident,status="Remote status unavailable")
                     return
-                match = re.search(r"\\b(complete|error|cancelled|canceled)\\b",r.stdout,re.I)
+                match = re.search(r"\b(complete|error|cancelled|canceled)\b",r.stdout,re.I)
                 if match:
                     self.update(ident,status="Completed" if match[1].lower()=="complete" else "Failed")
                     return
