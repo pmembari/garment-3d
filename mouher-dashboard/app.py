@@ -1,4 +1,4 @@
-import json, os, re, secrets, subprocess, threading, time, shutil
+import json, os, re, secrets, subprocess, threading, time, shutil, sys
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, render_template, request, jsonify, abort
@@ -120,6 +120,46 @@ def index():return render_template('index.html',token=token)
 @app.get('/api/state')
 def state():
     with lock:return jsonify(profiles=profiles(),states=states,events=events,busy=list(busy),auto=auto,next_refresh=next_refresh,onboarding=onboarding)
+maintenance={'status':'Idle','message':''}
+ROOT=Path(__file__).resolve().parent.parent
+def maintenance_task(action):
+    try:
+        env={**os.environ,'GIT_TERMINAL_PROMPT':'0'}
+        def run_local(args, timeout=180):
+            r=subprocess.run(args,cwd=ROOT,env=env,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=timeout)
+            if r.returncode:raise RuntimeError('Operation failed: '+args[0]+' '+args[1])
+            return r.stdout.strip()
+        if action=='repair':
+            for executable,package in [('colab','google-colab-cli'),('kaggle','kaggle')]:
+                if not shutil.which(executable):
+                    run_local(['uv','tool','install',package],600)
+            maintenance.update(status='Completed',message='CLI installation finished. Refresh system health.')
+        else:
+            if run_local(['git','branch','--show-current'])!='main':
+                raise RuntimeError('Updates require the main branch.')
+            if run_local(['git','status','--porcelain','--untracked-files=no']):
+                raise RuntimeError('Local tracked changes exist; update stopped without overwriting them.')
+            run_local(['git','fetch','https://github.com/pmembari/garment-3d.git','main'])
+            run_local(['git','merge','--ff-only','FETCH_HEAD'])
+            run_local(['uv','pip','install','--python',sys.executable,'-r',str(ROOT/'mouher-dashboard/requirements.txt')],600)
+            maintenance.update(status='Restarting',message='Update installed; reconnecting.')
+            time.sleep(2)
+            os.execv(sys.executable,[sys.executable,str(ROOT/'mouher-dashboard/app.py')])
+    except Exception as e:
+        maintenance.update(status='Failed',message=str(e))
+@app.get('/api/maintenance')
+def maintenance_status():
+    return jsonify(maintenance)
+@app.post('/api/maintenance')
+def maintenance_start():
+    action=(request.get_json() or {}).get('action')
+    if action not in ('repair','update'):abort(400)
+    with lock:
+        if maintenance['status'] in ('Running','Restarting') or busy or jobs.active:
+            return jsonify(error='Wait for active jobs and account checks to finish.'),409
+        maintenance.update(status='Running',message='Working…')
+        pool.submit(maintenance_task,action)
+    return jsonify(ok=True),202
 @app.get('/api/health')
 def health():
     checks = [{'name': name, 'ready': bool(shutil.which(name))} for name in ('ssh-keygen','ssh','git','uv','colab','kaggle')]
@@ -145,6 +185,7 @@ def job_list():
     return jsonify(jobs=jobs.snapshot())
 @app.post('/api/jobs')
 def job_launch():
+    if maintenance['status'] in ('Running','Restarting'):return jsonify(error='Maintenance in progress.'),409
     d=request.get_json() or {}
     p=d.get('profile')
     if p not in profiles() or d.get('provider') not in ('colab','kaggle'):abort(400)
@@ -156,6 +197,7 @@ def job_launch():
 @app.post('/api/action')
 def action():
     global auto,next_refresh
+    if maintenance['status'] in ('Running','Restarting'):return jsonify(error='Maintenance in progress.'),409
     d=request.get_json(); p=d.get('profile'); v=d.get('provider'); a=d.get('action')
     if v not in ('colab','kaggle') or p not in profiles():abort(400)
     if a=='connect' and v=='kaggle':
@@ -174,7 +216,7 @@ def worker():
     global next_refresh
     while True:
         time.sleep(2)
-        if auto and time.time()>=next_refresh:
+        if auto and maintenance['status'] not in ('Running','Restarting') and time.time()>=next_refresh:
             next_refresh=time.time()+2700
             for p in profiles():
                 if states.get(p+':colab',{}).get('status')=='Verified':submit(p,'colab',True)
