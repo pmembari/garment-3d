@@ -2,6 +2,9 @@
 import argparse
 import os
 import subprocess
+import shutil
+import sys
+import json
 from pathlib import Path
 from .training import _dataset_validation
 
@@ -10,7 +13,11 @@ def main(argv=None):
     p.add_argument("--root", type=Path, default=Path("/content/drive/MyDrive/3Ds"))
     p.add_argument("--product", default="mouher-shirt-001-test-v5-raw")
     p.add_argument("--iterations", type=int, default=30000)
+    p.add_argument("--validation", action="store_true")
     args = p.parse_args(argv)
+    if not shutil.which("nvidia-smi"):
+        p.error("Select a Colab GPU runtime before setup")
+    subprocess.run(["nvidia-smi"], check=True)
     if args.iterations < 1:
         p.error("iterations must be positive")
     if Path(args.product).name != args.product or args.product in ("", ".", ".."):
@@ -26,10 +33,13 @@ def main(argv=None):
                PYTHONUNBUFFERED="1", MPLBACKEND="Agg")
     if not (env_dir / "bin/python").is_file() or not (env_dir / ".mouher-ready-v1").is_file():
         subprocess.run(["bash", "scripts/train_prebuilt.sh", "--setup-only"], cwd=repo, check=True)
-    subprocess.run([str(env_dir / "bin/python"), "-u", "-m", "mouher3d.training",
+    cmd = [str(env_dir / "bin/python"), "-u", "-m", "mouher3d.training",
                     "--root", str(args.root), "--product", args.product,
                     "--profile", "high-quality", "--raw-all-frames", "--export",
-                    "--iterations", str(args.iterations)], cwd=repo, env=env, check=True)
+                    "--iterations", str(args.iterations), "--heartbeat", "5"]
+    if args.validation:
+        cmd.append("--validation")
+    subprocess.run(cmd, cwd=repo, env=env, check=True)
 
 if __name__ == "__main__":
     main()
