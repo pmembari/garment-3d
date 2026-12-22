@@ -3,8 +3,10 @@
 set -euo pipefail
 export PYTHONUNBUFFERED=1
 cd "$1"
-ENV=/content/mouher-lhmpp-env
-python -m pip install uv
+ENV=${2:-/content/mouher-lhmpp-env}
+if ! command -v uv >/dev/null 2>&1; then
+  python -m pip install uv
+fi
 uv python install 3.10
 if [ ! -x "$ENV/bin/python" ]; then
   uv venv --seed --python 3.10 "$ENV"
@@ -15,6 +17,10 @@ export MAX_JOBS=2
 export TORCH_CUDA_ARCH_LIST=7.5
 if [ ! -f "$ENV/.lhmpp-ready-v1" ]; then
   echo "V8 SETUP: PyTorch CUDA wheels"
+  if ! command -v nvcc >/dev/null 2>&1; then
+    echo "V8 requires CUDA toolkit (nvcc) for upstream CUDA extensions. Existing gsplat alone is not enough." >&2
+    exit 2
+  fi
   "$P" -m pip install 'pip<25' wheel 'setuptools==74.0.0' 'numpy==1.23.0' packaging ninja
   "$P" -m pip install torch==2.3.0 torchvision==0.18.0 torchaudio==2.3.0 xformers==0.0.26.post1 --index-url https://download.pytorch.org/whl/cu121
   "$P" -m pip install --no-build-isolation chumpy
