@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mouher 3D Viewer</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>main{min-width:0}#viewport{position:relative;height:65vh;min-height:320px;background:#111827;overflow:hidden;border:1px solid #343d58;border-radius:12px}#viewport canvas{display:block}#controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}select{max-width:100%;padding:10px}#status{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#93c5fd}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head><body><aside><h1>◇ Mouher</h1><nav><button onclick="location.href='/'">← Dashboard</button><button class="active">◇ 3D Viewer</button></nav></aside>
+<main><h1>Gaussian Splat Viewer</h1><p>Inspect existing static Gaussian models without training again. Models stay on this computer; the renderer is loaded from a public CDN.</p>
+<div id="controls"><select id="models" aria-label="Saved model"><option value="">Choose a saved model</option></select><button id="open" disabled>View model</button><button id="refresh">Refresh</button><label>Open local PLY <input id="file" type="file" accept=".ply"></label><button id="reset" disabled>Reset view</button><button id="full">Fullscreen</button><a id="download" hidden>Download PLY</a><a href="https://superspl.at/editor" target="_blank" rel="noopener noreferrer">Open SuperSplat editor</a></div>
+<p id="status" role="status">Choose a saved model or local Gaussian PLY.</p><div id="viewport"></div><p>Drag to orbit · scroll to zoom · right-drag to pan. Static 3D only; no motion timeline.</p>
+<script type="module">
+const $=id=>document.getElementById(id);
+let viewer=null, source=null, busy=false, entries=[], objectUrl=null;
+const status=s=>$('status').textContent=s;
+async function refresh(){
+ try{const r=await fetch('/api/models');if(!r.ok)throw Error('Could not list models');entries=(await r.json()).models;const select=$('models');select.replaceChildren(new Option('Choose a saved model',''));entries.forEach((m,i)=>select.add(new Option(m.job.slice(0,8)+' / '+m.relative+' ('+(m.bytes/1048576).toFixed(1)+' MiB)',String(i))));$('open').disabled=true;if(!entries.length)status('No recorded PLY artifacts. Open a local PLY instead.');}
+ catch(e){status(e.message);}
+}
+async function load(url){
+ if(busy)return;busy=true;$('open').disabled=true;$('file').disabled=true;$('reset').disabled=true;$('refresh').disabled=true;$('models').disabled=true;
+ try{
+  status('Loading Gaussian renderer and model…');
+  if(viewer){await viewer.dispose();viewer=null;}
+  $('viewport').replaceChildren();
+  const G=await import('https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js');
+  viewer=new G.Viewer({rootElement:$('viewport'),cameraUp:[0,-1,0],initialCameraPosition:[0,0,-5],initialCameraLookAt:[0,0,0],sharedMemoryForWorkers:false,gpuAcceleratedSort:false});
+  await viewer.addSplatScene(url,{format:G.SceneFormat.Ply,showLoadingUI:true});
+  viewer.start();source=url;$('reset').disabled=false;status('Model loaded. Orbit and zoom to inspect. If the model is off-center, pan or use SuperSplat.');
+ }catch(e){status('Unable to render: '+e.message+' — check WebGL, internet access and Gaussian PLY format. SuperSplat is available as a fallback.');}
+ finally{busy=false;$('file').disabled=false;$('refresh').disabled=false;$('models').disabled=false;$('open').disabled=$('models').value==='';}
+}
+$('models').onchange=()=>{$('open').disabled=$('models').value==='';};
+$('open').onclick=()=>{const m=entries[Number($('models').value)];if(!m)return;const url='/api/models/'+encodeURIComponent(m.job)+'/'+m.index;$('download').href=url;$('download').hidden=false;load(url);};
+$('file').onchange=()=>{const file=$('file').files[0];if(!file)return;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(file);$('download').hidden=true;load(objectUrl);};
+$('reset').onclick=()=>{if(source)load(source);};
+$('refresh').onclick=refresh;
+$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('viewport').requestFullscreen();}catch(e){status(e.message);}};
+refresh();
+</script></main></body></html>

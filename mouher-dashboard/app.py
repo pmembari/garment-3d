@@ -180,6 +180,44 @@ def directories():
     except (OSError,ValueError,TypeError) as e:
         return jsonify(error=str(e)),400
 
+@app.get('/viewer')
+def viewer():
+    return render_template('viewer.html')
+
+def model_artifacts():
+    for job in jobs.snapshot():
+        if not job.get('output_directory'):
+            continue
+        try:
+            root = Path(job['output_directory']).resolve(strict=True)
+            if not root.is_dir():
+                continue
+        except (OSError, ValueError):
+            continue
+        for i, artifact in enumerate(job.get('artifacts', [])):
+            try:
+                path = Path(artifact['path']).resolve(strict=True)
+                if path.suffix.lower() != '.ply' or not path.is_relative_to(root) or not path.is_file():
+                    continue
+                yield job, i, path, path.stat().st_size
+            except (OSError, ValueError, KeyError):
+                continue
+
+@app.get('/api/models')
+def models():
+    return jsonify(models=[dict(job=j['id'], name=p.name, relative=str(p.relative_to(Path(j['output_directory']).resolve())), index=i, bytes=n) for j,i,p,n in model_artifacts()])
+
+@app.get('/api/models/<job_id>/<int:index>')
+def model_file(job_id, index):
+    from flask import send_file
+    for job, i, path, size in model_artifacts():
+        if job['id'] == job_id and i == index:
+            response = send_file(path, mimetype='application/octet-stream', as_attachment=True, conditional=True)
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+    abort(404)
+
 @app.get('/api/jobs')
 def job_list():
     return jsonify(jobs=jobs.snapshot())
