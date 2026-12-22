@@ -38,7 +38,7 @@ def run_colab(jobs, ident, prefix, gpu, root, command, dataset, setup, output):
                 if rc:
                     raise RuntimeError(f"Colab {args[0]} failed ({rc})")
     def ssh(cmd, timeout=300):
-        call(["ssh","-s",session,"--",cmd],timeout)
+        call(["ssh","-s",session,"--identity",str(identity),"--",cmd],timeout)
     def stage(key, fn):
         jobs.stage(ident,key,"Running")
         try:
@@ -48,12 +48,31 @@ def run_colab(jobs, ident, prefix, gpu, root, command, dataset, setup, output):
             raise
         jobs.stage(ident,key,"Completed")
     jobs.update(ident,status="Running",remote_ref=session)
+    identity = jobs.base / 'profiles' / prefix[1] / 'home' / '.ssh' / 'mouher_ed25519'
     attempted = False
     with tempfile.TemporaryDirectory(prefix="mouher-transfer-") as tmp:
         tmp = Path(tmp)
         def prepare():
+            identity.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            identity.parent.chmod(0o700)
+            public = identity.with_suffix(".pub")
+            if not identity.exists():
+                if public.exists():
+                    raise RuntimeError("Managed SSH key is incomplete; contact administrator.")
+                subprocess.run(["ssh-keygen","-q","-t","ed25519","-N","","-f",str(identity),"-C","mouher-"+prefix[1]], check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+            identity.chmod(0o600)
+            if not public.exists():
+                result = subprocess.run(["ssh-keygen","-y","-f",str(identity)],check=True,stdin=subprocess.DEVNULL,capture_output=True,timeout=30)
+                public.write_bytes(result.stdout)
+            public.chmod(0o644)
+            jobs.append(ident,"Managed SSH identity ready.\n")
             for cmd in ("new","upload","download","ssh","stop"):
-                call([cmd,"--help"],30)
+                result = subprocess.run(prefix+[cmd,"--help"],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=30)
+                if result.returncode:
+                    raise RuntimeError("Required Colab command unavailable: "+cmd)
+                if cmd == "ssh" and "--identity" not in result.stdout:
+                    raise RuntimeError("Installed Colab CLI needs an update for managed SSH.")
+                jobs.append(ident,"CLI capability verified: "+cmd+"\n")
             archive(root,tmp/"project.tar.gz")
             if dataset:
                 archive(dataset,tmp/"data.tar.gz")
