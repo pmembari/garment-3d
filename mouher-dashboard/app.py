@@ -7,7 +7,7 @@ app=Flask(__name__)
 token=secrets.token_urlsafe(32)
 lock=threading.RLock()
 pool=ThreadPoolExecutor(4)
-states={}; events=[]; busy=set(); auto=False; next_refresh=0
+onboarding={}; states={}; events=[]; busy=set(); auto=False; next_refresh=0
 def profiles():
     return json.loads((BASE/'accounts.json').read_text())['profiles']
 def log(p,msg):
@@ -83,6 +83,25 @@ def check(p,v,refresh=False):
     except Exception as e: log(p,'Check failed: '+type(e).__name__)
     finally:
         with lock: states[p+':'+v]=s; busy.discard(p+':'+v)
+def connect_kaggle(p):
+    k=p+':kaggle'
+    try:
+        onboarding[p]={'phase':'authorizing'}
+        log(p,'Opening official Kaggle authorization')
+        r=subprocess.run([str(BASE/'bin/gpu-account'),p,'kaggle','auth','login'],
+                         stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=600)
+        m=re.search(r'logged in as \[([\w.-]+)\]',r.stdout+'\n'+r.stderr,re.I)
+        if r.returncode!=0:
+            onboarding[p]={'phase':'failed'}
+            return
+        onboarding[p]={'phase':'checking','username':m[1] if m else ''}
+        check(p,'kaggle')
+        ok=states.get(k,{}).get('status','').startswith('Connected')
+        onboarding[p]={'phase':'done' if ok else 'failed','username':m[1] if m else ''}
+    except Exception:
+        onboarding[p]={'phase':'failed'}
+    finally:
+        with lock: busy.discard(k)
 def submit(p,v,refresh=False):
     k=p+':'+v
     with lock:
@@ -97,13 +116,19 @@ def guard():
 def index():return render_template('index.html',token=token)
 @app.get('/api/state')
 def state():
-    with lock:return jsonify(profiles=profiles(),states=states,events=events,busy=list(busy),auto=auto,next_refresh=next_refresh)
+    with lock:return jsonify(profiles=profiles(),states=states,events=events,busy=list(busy),auto=auto,next_refresh=next_refresh,onboarding=onboarding)
 @app.post('/api/action')
 def action():
     global auto,next_refresh
     d=request.get_json(); p=d.get('profile'); v=d.get('provider'); a=d.get('action')
     if v not in ('colab','kaggle') or p not in profiles():abort(400)
-    if a in ('check','refresh'):submit(p,v,a=='refresh' and v=='colab')
+    if a=='connect' and v=='kaggle':
+        with lock:
+            if any(x.endswith(':kaggle') for x in busy):return jsonify(ok=False),409
+            busy.add(p+':kaggle')
+            onboarding[p]={'phase':'authorizing'}
+        pool.submit(connect_kaggle,p)
+    elif a in ('check','refresh'):submit(p,v,a=='refresh' and v=='colab')
     elif a=='auto':auto=bool(d.get('enabled')); next_refresh=time.time()+2700 if auto else 0
     elif a=='all':
         for p in profiles():submit(p,v)
