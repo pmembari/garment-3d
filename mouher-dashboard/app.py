@@ -1,7 +1,7 @@
 import json, os, re, secrets, subprocess, threading, time, shutil, sys
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-from flask import Flask, render_template, request, jsonify, abort
+from flask import Flask, render_template, request, jsonify, abort, send_file
 BASE=Path.home()/'.colab/config'
 app=Flask(__name__)
 from jobs import Jobs
@@ -409,17 +409,99 @@ capture_tasks={}
 def capture_page():
     return render_template('capture.html',token=token)
 
+capture_qa_lock=threading.Lock()
+def eco_path(session):
+    if not isinstance(session,str) or not re.fullmatch(r'[a-f0-9-]{36}',session):
+        raise ValueError('Invalid session')
+    return Path.home()/'mouher/captures/eco'/session
+
 @app.post('/api/capture/subject-quality')
 def capture_subject_quality():
     if request.content_length is None or request.content_length > 20*1024*1024:
         return jsonify(error='Image request too large'),413
+    if not capture_qa_lock.acquire(blocking=False):
+        return jsonify(error='Another image is being analyzed'),409
     try:
         from subject_quality import analyze
         image=request.files['image'].read()
         box=json.loads(request.form['box'])
-        return jsonify(analyze(image,box))
+        if request.form.get('eco')!='1':
+            return jsonify(analyze(image,box))
+        import base64
+        root=eco_path(request.form['session'])
+        attempt=secrets.token_hex(16)
+        q=analyze(image,box,compact=True)
+        mask=base64.b64decode(q.pop('mask'))
+        if q['passed']:
+            folder=root/'attempts'/attempt
+            folder.mkdir(parents=True,exist_ok=False)
+            (folder/'original.jpg').write_bytes(image)
+            (folder/'mask.png').write_bytes(mask)
+            (folder/'quality.json').write_text(json.dumps(q))
+        return jsonify(report=q,attempt=attempt if q['passed'] else None,mask=base64.b64encode(mask).decode('ascii'))
     except Exception as e:
         return jsonify(error=str(e)),400
+    finally:
+        capture_qa_lock.release()
+
+@app.post('/api/capture/eco/accept')
+def eco_accept():
+    import base64
+    d=request.get_json() or {}
+    try:
+        root=eco_path(d.get('session'))
+        step=d.get('step','')
+        attempt=d.get('attempt','')
+        if not re.fullmatch(r'[a-z0-9_]{1,60}',step):raise ValueError('Invalid step')
+        root.mkdir(parents=True,exist_ok=True)
+        with capture_qa_lock:
+            if step in ('calibration','environment'):
+                record={'step':step,'state':'accepted','kind':'setup'}
+            else:
+                if not re.fullmatch(r'[a-f0-9]{32}',attempt):raise ValueError('No valid analyzed capture')
+                folder=root/'attempts'/attempt
+                q=json.loads((folder/'quality.json').read_text())
+                if not q['passed']:raise ValueError('Quality failed')
+                record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation')}
+                # Preserve old accepted files on disk if a retake replaces them.
+                shutil.copyfile(folder/'original.jpg',root/record['file'])
+                shutil.copyfile(folder/'mask.png',root/record['mask'])
+                shutil.rmtree(folder)
+            (root/(step+'.json')).write_text(json.dumps(record))
+        return jsonify(record=record,path=str(root))
+    except Exception as e:return jsonify(error=str(e)),400
+
+@app.post('/api/capture/eco/discard')
+def eco_discard():
+    d=request.get_json() or {}
+    try:
+        root=eco_path(d.get('session'))
+        attempt=d.get('attempt','')
+        if not re.fullmatch(r'[a-f0-9]{32}',attempt):raise ValueError('Invalid attempt')
+        with capture_qa_lock:
+            folder=root/'attempts'/attempt
+            if folder.is_dir():shutil.rmtree(folder)
+        return jsonify(ok=True)
+    except Exception as e:return jsonify(error=str(e)),400
+
+@app.post('/api/capture/eco/session')
+def eco_session():
+    try:
+        root=eco_path((request.get_json() or {}).get('session'))
+        return jsonify(records=[json.loads(p.read_text()) for p in root.glob('*.json') if p.name!='manifest.json'],path=str(root))
+    except Exception as e:return jsonify(error=str(e)),400
+
+@app.post('/api/capture/eco/manifest')
+def eco_manifest():
+    d=request.get_json() or {}
+    try:
+        root=eco_path(d.get('session'))
+        root.mkdir(parents=True,exist_ok=True)
+        records=[json.loads(p.read_text()) for p in root.glob('*.json') if p.name!='manifest.json']
+        d['steps']=records
+        (root/'manifest.json').write_text(json.dumps(d,indent=2))
+        return jsonify(path=str(root/'manifest.json'))
+    except Exception as e:return jsonify(error=str(e)),400
 
 @app.post('/api/capture/files')
 def capture_files():
