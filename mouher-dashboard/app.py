@@ -415,6 +415,23 @@ def eco_path(session):
         raise ValueError('Invalid session')
     return Path.home()/'mouher/captures/eco'/session
 
+
+@app.post('/api/capture/annotation-regions')
+def annotation_regions():
+    try:
+        if request.content_length is None or request.content_length>20*1024*1024:
+            return jsonify(error='Image request too large'),413
+        import cv2, numpy as np, base64
+        from studio import regions_for
+        image=cv2.imdecode(np.frombuffer(request.files['image'].read(),np.uint8),cv2.IMREAD_COLOR)
+        if image is None or image.shape[0]*image.shape[1]>20000000:
+            raise ValueError('Invalid or oversized image')
+        labels=regions_for(image)
+        ok,png=cv2.imencode('.png',labels)
+        if not ok:raise ValueError('Region encoding failed')
+        return jsonify(labels=base64.b64encode(png).decode('ascii'))
+    except Exception as e:return jsonify(error=str(e)),400
+
 @app.post('/api/capture/subject-quality')
 def capture_subject_quality():
     if request.content_length is None or request.content_length > 20*1024*1024:
@@ -427,14 +444,14 @@ def capture_subject_quality():
         box=json.loads(request.form['box'])
         if request.form.get('eco')!='1':
             if request.form.get('setup_preview')=='1':
-                q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')))
+                q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')))
                 mask=q.pop('mask')
                 return jsonify(report=q,mask=mask,attempt=None)
             return jsonify(analyze(image,box))
         import base64
         root=eco_path(request.form['session'])
         attempt=secrets.token_hex(16)
-        q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')))
+        q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')))
         mask=base64.b64decode(q.pop('mask'))
         step=request.form.get('step','')
         if not re.fullmatch(r'(middle|upper|lower)_photo_[0-9]{3}',step):

@@ -31,3 +31,5 @@ jobs:
         run: python -m compileall -q mouher3d mouher-dashboard tests
       - name: Check studio JavaScript syntax
         run: node --check mouher-dashboard/static/studio.js
+      - name: Check guided annotation syntax
+        run: node --check mouher-dashboard/static/capture-studio.js

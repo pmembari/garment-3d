@@ -24,7 +24,7 @@ def apply_regions(mask, regions):
         cv2.fillPoly(out,[pts],1 if region["operation"]=="include" else 0)
     return out
 
-def analyze(raw, box, compact=False, regions=None, manual=False, seed=None):
+def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None):
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Invalid image")
@@ -44,21 +44,39 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None):
     if x1-x0<5 or y1-y0<5:
         raise ValueError("Subject selection too small")
     labels=np.zeros((sh,sw),np.uint8)
-    if not manual:
-        if seed is not None:
-            if not isinstance(seed,list) or len(seed)!=2 or not all(type(v) in (int,float) and np.isfinite(v) and 0<=v<=1 for v in seed):
-                raise ValueError("Invalid subject tap")
-            sx,sy=round(seed[0]*(sw-1)),round(seed[1]*(sh-1))
+    prompts = prompts or []
+    strokes = strokes or []
+    if not isinstance(prompts,list) or len(prompts)>128:
+        raise ValueError("Maximum 128 guidance points")
+    if seed is not None:
+        prompts = [{"point":seed,"positive":True}] + prompts
+    if not manual and selected is None:
+        if prompts:
             labels[y0:y1,x0:x1]=cv2.GC_PR_BGD
-            cv2.circle(labels,(sx,sy),max(3,min(sw,sh)//18),cv2.GC_PR_FGD,-1)
-            cv2.circle(labels,(sx,sy),3,cv2.GC_FGD,-1)
-            cv2.grabCut(small,labels,None,None,None,5,cv2.GC_INIT_WITH_MASK)
+            for item in prompts:
+                p=item.get("point")
+                validate_point(p)
+                sx,sy=round(p[0]*(sw-1)),round(p[1]*(sh-1))
+                if item.get("positive") is True:
+                    cv2.circle(labels,(sx,sy),max(3,min(sw,sh)//18),cv2.GC_PR_FGD,-1)
+                    cv2.circle(labels,(sx,sy),3,cv2.GC_FGD,-1)
+                else:
+                    cv2.circle(labels,(sx,sy),max(4,min(sw,sh)//35),cv2.GC_BGD,-1)
+            if np.isin(labels,[1,3]).any() and np.isin(labels,[0,2]).any():
+                cv2.grabCut(small,labels,None,None,None,5,cv2.GC_INIT_WITH_MASK)
+            else:
+                raise ValueError("Add at least one foreground guidance point")
         else:
             cv2.grabCut(small,labels,(x0,y0,x1-x0,y1-y0),None,None,5,cv2.GC_INIT_WITH_RECT)
     base=np.isin(labels,[1,3]).astype(np.uint8)
-    # Keep full-resolution polygon edits; the small mask is only for QA.
     full=cv2.resize(base,(w,h),interpolation=cv2.INTER_NEAREST)
+    if selected is not None:
+        if not isinstance(selected,list) or any(type(k) is not int or not 0<=k<10 for k in selected):
+            raise ValueError("Invalid color region selection")
+        from studio import regions_for
+        full=np.isin(regions_for(image),selected).astype(np.uint8)
     full=apply_regions(full,regions or [])
+    full=apply_strokes(full,strokes)
     mask=cv2.resize(full,(sw,sh),interpolation=cv2.INTER_NEAREST)
     ys,xs=np.where(mask)
     area=float(mask.mean())
@@ -74,7 +92,7 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None):
     residual=np.abs(gray.astype(np.float32)-smooth)
     flat=inside & (np.abs(cv2.Sobel(gray,cv2.CV_32F,1,0))+np.abs(cv2.Sobel(gray,cv2.CV_32F,0,1))<25)
     noise=float(np.median(residual[flat])) if flat.sum()>=100 else None
-    checks=dict(subject=.02<=area<=.85, framing=margin>=.025 and (bool(regions) or prompt_margin>=.005),
+    checks=dict(subject=.02<=area<=.85, framing=margin>=.025 and (bool(regions or strokes or selected is not None) or prompt_margin>=.005),
                 lighting=bool(pixels.size and 45<=light<=215 and (pixels<20).mean()<.35 and (pixels>245).mean()<.35),
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
@@ -86,9 +104,30 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None):
         return base64.b64encode(b).decode("ascii")
     report=dict(passed=all(checks.values()),checks=checks,area=area,margin=float(margin),
                 light=light,sharpness=sharp,noise=noise,method="manual_multipolygon" if manual else "grabcut_multipolygon",
-                regions=regions or [],manualBase=bool(manual),seed=seed,
+                regions=regions or [],manualBase=bool(manual),seed=seed,prompts=prompts,strokes=strokes,selected=selected,
                 mask=png(full))
     if not compact:
         rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA);rgba[:,:,3]=full
         report["foreground"]=png(rgba)
     return report
+
+def validate_point(p):
+    if not isinstance(p,list) or len(p)!=2 or not all(type(v) in (int,float) and np.isfinite(v) and 0<=v<=1 for v in p):
+        raise ValueError("Invalid normalized point")
+
+def apply_strokes(mask,strokes):
+    if not isinstance(strokes,list) or len(strokes)>128:
+        raise ValueError("Maximum 128 brush strokes")
+    out=mask.copy();h,w=out.shape
+    for s in strokes:
+        if s.get("operation") not in ("include","exclude"):
+            raise ValueError("Invalid brush operation")
+        size=s.get("size");points=s.get("points")
+        if type(size) not in (int,float) or not np.isfinite(size) or not .001<=size<=.2 or not isinstance(points,list) or not 1<=len(points)<=512:
+            raise ValueError("Invalid brush stroke")
+        for p in points:validate_point(p)
+        coords=np.rint(np.array(points)*[w-1,h-1]).astype(np.int32)
+        width=max(1,round(size*min(h,w)));value=int(s["operation"]=="include")
+        for p in coords:cv2.circle(out,tuple(p),max(1,width//2),value,-1)
+        if len(coords)>1:cv2.polylines(out,[coords],False,value,width)
+    return out

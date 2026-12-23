@@ -1,0 +1,33 @@
+
+.annotation-shell{margin:18px 0;border:1px solid #39465b;border-radius:14px;background:#111827;overflow:hidden;color:#e5e7eb}
+.annotation-header,.annotation-views,.annotation-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#202938}
+.annotation-header strong{flex:1;font-size:16px}.annotation-header small{color:#aab8ca}
+.annotation-workspace{display:grid;grid-template-columns:144px minmax(0,1fr) 230px;min-height:360px}
+.annotation-tools,.annotation-inspector{padding:10px;background:#192231;min-width:0}
+.annotation-tools button{display:block;width:100%;text-align:left;margin-bottom:6px;padding:8px;font-size:12px}
+.annotation-shell button[aria-pressed=true]{background:#145b55;border-color:#5eead4;color:white}
+.annotation-stage{background:#080d16;overflow:auto;min-width:0;max-height:72vh;padding:12px;display:block}
+.annotation-surface{position:relative;width:100%;margin:auto}
+.annotation-surface #studioPhoto{display:block;width:100%!important;max-width:none!important;height:auto;max-height:none!important}
+.annotation-surface canvas,.annotation-surface #studioPolygonEditor{position:absolute;inset:0;width:100%;height:100%}
+.annotation-surface canvas{pointer-events:none}
+.annotation-shell #studioPolygonOverlay{width:100%;height:100%;touch-action:none;cursor:crosshair}
+.annotation-inspector h3{font-size:13px;margin:12px 0 6px}
+.annotation-inspector label{font-size:12px;margin:6px 0}
+.annotation-inspector input[type=range]{width:100%}
+.annotation-inspector .annotation-regions{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.annotation-regions button{font-size:11px;padding:6px;min-width:0}
+.annotation-region-note{font-size:11px;color:#aab8ca}
+.annotation-shell #studioMask{display:none!important}
+.annotation-shell #studioPolygonControls{padding:0;border:0;background:transparent}
+.annotation-shell #studioPolygonCount{font-size:12px;color:#aab8ca}
+.annotation-shell #studioQualityList li{font-size:11px;padding:4px 0}
+.annotation-shell .annotation-qa{border-top:1px solid #39465b;padding:8px 0;margin-top:8px}
+.annotation-footer{justify-content:flex-end}.annotation-footer #studioPolygonCount{margin-right:auto}
+.annotation-shell:fullscreen,.annotation-shell.annotation-expanded{background:#111827;overflow:auto}
+.annotation-shell.annotation-expanded{position:fixed;inset:0;z-index:10000;border-radius:0}
+.annotation-shell:fullscreen .annotation-stage,.annotation-shell.annotation-expanded .annotation-stage{max-height:calc(100vh - 150px)}
+.simple-capture:has(.annotation-shell:not([hidden])) #captureStudio{max-width:1450px}
+.simple-capture:has(.annotation-shell:not([hidden])) main{max-width:1500px}
+@media(max-width:900px){.annotation-workspace{grid-template-columns:100px minmax(0,1fr)}.annotation-inspector{grid-column:1/-1}.annotation-stage{max-height:60vh}}
+@media(max-width:520px){.annotation-workspace{display:block}.annotation-tools{display:flex;flex-wrap:wrap;gap:4px}.annotation-tools button{width:auto;margin:0}.annotation-stage{padding:4px}}
