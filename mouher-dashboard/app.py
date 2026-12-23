@@ -444,14 +444,14 @@ def capture_subject_quality():
         box=json.loads(request.form['box'])
         if request.form.get('eco')!='1':
             if request.form.get('setup_preview')=='1':
-                q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'))
+                q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')))
                 mask=q.pop('mask')
                 return jsonify(report=q,mask=mask,attempt=None)
             return jsonify(analyze(image,box))
         import base64
         root=eco_path(request.form['session'])
         attempt=secrets.token_hex(16)
-        q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'))
+        q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')))
         mask=base64.b64decode(q.pop('mask'))
         step=request.form.get('step','')
         if not re.fullmatch(r'(middle|upper|lower)_photo_[0-9]{3}',step):

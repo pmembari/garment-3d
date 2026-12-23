@@ -24,7 +24,7 @@ def apply_regions(mask, regions):
         cv2.fillPoly(out,[pts],1 if region["operation"]=="include" else 0)
     return out
 
-def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None, mobile_mask=None, mobile_model=None):
+def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None, mobile_mask=None, mobile_model=None, mobile_roi=None):
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Invalid image")
@@ -70,13 +70,31 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
             cv2.grabCut(small,labels,(x0,y0,x1-x0,y1-y0),None,None,5,cv2.GC_INIT_WITH_RECT)
     base=np.isin(labels,[1,3]).astype(np.uint8)
     full=cv2.resize(base,(w,h),interpolation=cv2.INTER_NEAREST)
+    roi_edges=[]
+    roi_pixels=None
     if mobile_mask is not None:
         if mobile_model not in ('selfie','human') or manual or selected is not None:
             raise ValueError('Invalid mobile mask configuration')
         supplied=cv2.imdecode(np.frombuffer(mobile_mask,np.uint8),cv2.IMREAD_GRAYSCALE)
         if supplied is None or supplied.size>1024*1024 or not np.isin(supplied,[0,255]).all():
             raise ValueError('Invalid binary mobile mask')
-        full=cv2.resize(supplied//255,(w,h),interpolation=cv2.INTER_NEAREST)
+        if mobile_roi is None:
+            full=cv2.resize(supplied//255,(w,h),interpolation=cv2.INTER_NEAREST)
+        else:
+            if not isinstance(mobile_roi,list) or len(mobile_roi)!=4 or not all(type(v) in (int,float) and np.isfinite(v) for v in mobile_roi):
+                raise ValueError("Invalid mobile ROI")
+            rx,ry,rw,rh=mobile_roi
+            if min(rx,ry)<0 or min(rw,rh)<.03 or rx+rw>1.000001 or ry+rh>1.000001:
+                raise ValueError("Invalid mobile ROI")
+            l,t,r,b=round(rx*w),round(ry*h),min(w,round((rx+rw)*w)),min(h,round((ry+rh)*h))
+            if r<=l or b<=t:raise ValueError("Empty mobile ROI")
+            roi_pixels=(l,t,r,b)
+            full=np.zeros((h,w),np.uint8)
+            full[t:b,l:r]=cv2.resize(supplied//255,(r-l,b-t),interpolation=cv2.INTER_NEAREST)
+            # Inspect the unedited model prediction so erasing clipped edges cannot silently pass.
+            edge=max(1,round(min(supplied.shape)*.005))
+            for name,band in (("left",supplied[:,:edge]),("right",supplied[:,-edge:]),("top",supplied[:edge,:]),("bottom",supplied[-edge:,:])):
+                if np.any(band):roi_edges.append(name)
     if selected is not None:
         if not isinstance(selected,list) or any(type(k) is not int or not 0<=k<10 for k in selected):
             raise ValueError("Invalid color region selection")
@@ -103,6 +121,8 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
                 lighting=bool(pixels.size and 45<=light<=215 and (pixels<20).mean()<.35 and (pixels>245).mean()<.35),
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
+    if roi_pixels is not None:
+        checks['roi_clearance']=not roi_edges
     checks={k:bool(v) for k,v in checks.items()}
     full=full*255
     def png(a):
@@ -110,7 +130,7 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
         if not ok: raise ValueError("PNG encoding failed")
         return base64.b64encode(b).decode("ascii")
     report=dict(passed=all(checks.values()),checks=checks,area=area,margin=float(margin),
-                light=light,sharpness=sharp,noise=noise,method=("browser_mediapipe_"+mobile_model) if mobile_mask is not None else "manual_multipolygon" if manual else "color_regions" if selected is not None else "grabcut_multipolygon",
+                light=light,sharpness=sharp,noise=noise,mobile_roi=mobile_roi,roi_edges=roi_edges,method=("browser_mediapipe_"+mobile_model) if mobile_mask is not None else "manual_multipolygon" if manual else "color_regions" if selected is not None else "grabcut_multipolygon",
                 regions=regions or [],manualBase=bool(manual),seed=seed,prompts=prompts,strokes=strokes,selected=selected,
                 mask=png(full))
     if not compact:
