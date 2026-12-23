@@ -471,19 +471,71 @@ def eco_accept():
                 q=json.loads((folder/'quality.json').read_text())
                 if not q['passed'] or q.get('step')!=step or not q.get('geometry',{}).get('passed'):
                     raise ValueError('Photo or geometric quality failed; capture this view again')
-                if (root/(step+'.json')).exists():
-                    raise ValueError('Accepted views are immutable; start a new session to recapture')
-                from capture_geometry import prior_steps
-                expected=[r['step'] for r in prior_steps(root,step)]
-                if expected!=[r['step'] for r in q['geometry']['references']]:
-                    raise ValueError('Reference views changed; analyze again')
-                record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation')}
-                # Preserve old accepted files on disk if a retake replaces them.
+                if d.get('manualApproved') is not True:
+                    raise ValueError('Final manual approval required')
+                from capture_geometry import evaluate, prior_steps
+                # Re-evaluate against current references under the same lock.
+                image=(folder/'original.jpg').read_bytes()
+                mask=(folder/'mask.png').read_bytes()
+                q['geometry']=evaluate(root,step,image,mask)
+                if not q['geometry']['passed']:
+                    raise ValueError('Geometry changed; retake this view')
+                old_path=root/(step+'.json')
+                old=json.loads(old_path.read_text()) if old_path.exists() else None
+                record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':True}
+                # Stage a candidate using a temporary copy of metadata and hard links.
+                # Validate the two dependent views before touching the accepted files.
+                import tempfile
+                order={'middle':0,'upper':1,'lower':2}
+                def key(s):
+                    h,_,i=s.split('_')
+                    return order[h],int(i)
+                updates=[]
+                with tempfile.TemporaryDirectory(dir=root) as td:
+                    stage=Path(td)
+                    rows=[json.loads(p.read_text()) for p in root.glob('*_photo_*.json')]
+                    for r in rows:
+                        if r['step']==step:continue
+                        for name in (r['file'],r['mask']):
+                            (stage/name).hardlink_to(root/name)
+                        (stage/(r['step']+'.json')).write_text(json.dumps(r))
+                    shutil.copyfile(folder/'original.jpg',stage/record['file'])
+                    shutil.copyfile(folder/'mask.png',stage/record['mask'])
+                    (stage/(step+'.json')).write_text(json.dumps(record))
+                    following=sorted((r for r in rows if key(r['step'])>key(step)),key=lambda r:key(r['step']))[:2]
+                    for r in following:
+                        g=evaluate(stage,r['step'],(stage/r['file']).read_bytes(),(stage/r['mask']).read_bytes())
+                        if not g['passed']:
+                            raise ValueError('Replacement conflicts with '+r['step']+'; original capture preserved. Try a closer matching view.')
+                        r['quality']['geometry']=g
+                        updates.append(r)
+                if old:
+                    backup=root/'history'/step/attempt
+                    backup.mkdir(parents=True,exist_ok=False)
+                    for name in (old['file'],old['mask'],step+'.json'):
+                        shutil.copyfile(root/name,backup/name)
                 shutil.copyfile(folder/'original.jpg',root/record['file'])
                 shutil.copyfile(folder/'mask.png',root/record['mask'])
+                for r in updates:
+                    (root/(r['step']+'.json')).write_text(json.dumps(r))
                 shutil.rmtree(folder)
+                (root/'manifest.json').unlink(missing_ok=True)
             (root/(step+'.json')).write_text(json.dumps(record))
         return jsonify(record=record,path=str(root))
+    except Exception as e:return jsonify(error=str(e)),400
+
+@app.post('/api/capture/eco/review')
+def eco_review():
+    import base64
+    d=request.get_json() or {}
+    try:
+        root=eco_path(d.get('session'))
+        step=d.get('step','')
+        if not re.fullmatch(r'(middle|upper|lower)_photo_[0-9]{3}',step):
+            raise ValueError('Invalid photo step')
+        with capture_qa_lock:
+            row=json.loads((root/(step+'.json')).read_text())
+            return jsonify(record=row,image=base64.b64encode((root/row['file']).read_bytes()).decode('ascii'),mask=base64.b64encode((root/row['mask']).read_bytes()).decode('ascii'))
     except Exception as e:return jsonify(error=str(e)),400
 
 @app.post('/api/capture/eco/discard')
