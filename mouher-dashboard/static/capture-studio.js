@@ -80,8 +80,24 @@ function paintAnnotation(){
 $('studioPhoto').addEventListener('load',paintAnnotation);
 document.querySelectorAll('[data-annotation-tool]').forEach(b=>b.onclick=()=>{if(!busy&&editBlob)setTool(b.dataset.annotationTool);});
 document.querySelectorAll('[data-annotation-view]').forEach(b=>b.onclick=()=>setView(b.dataset.annotationView));
-$('annotationOpacity').oninput=paintAnnotation;$('annotationZoom').oninput=e=>surface.style.width=e.target.value+'%';
-$('annotationFit').onclick=()=>{$('annotationZoom').value=100;surface.style.width='100%';stage.scrollTo(0,0);};
+$('annotationOpacity').oninput=paintAnnotation;
+let layoutFrame=0;
+function fitAnnotation(anchor=null){
+ const im=$('studioPhoto'),z=Number($('annotationZoom').value)/100;
+ if(!im.naturalWidth||!stage.clientWidth||!stage.clientHeight||$('annotationShell').hidden)return;
+ const scale=Math.min(stage.clientWidth/im.naturalWidth,stage.clientHeight/im.naturalHeight)*z;
+ surface.style.width=(im.naturalWidth*scale)+'px';surface.style.height=(im.naturalHeight*scale)+'px';
+ stage.classList.toggle('annotation-zoomed',z>1);
+ if(anchor){const r=surface.getBoundingClientRect();stage.scrollLeft+=r.left+r.width*anchor.u-anchor.x;stage.scrollTop+=r.top+r.height*anchor.v-anchor.y;}
+ if(z===1){stage.scrollLeft=0;stage.scrollTop=0;}
+}
+function scheduleFit(){cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(()=>fitAnnotation());}
+new ResizeObserver(scheduleFit).observe(stage);
+$('studioPhoto').addEventListener('load',()=>{$('annotationZoom').value=100;scheduleFit();});
+$('annotationZoom').oninput=()=>fitAnnotation();
+$('annotationFit').onclick=()=>{$('annotationZoom').value=100;fitAnnotation();};
+stage.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const r=surface.getBoundingClientRect();if(!r.width||!r.height)return;const anchor={u:(e.clientX-r.left)/r.width,v:(e.clientY-r.top)/r.height,x:e.clientX,y:e.clientY};$('annotationZoom').value=Math.max(100,Math.min(300,Number($('annotationZoom').value)*Math.exp(-e.deltaY*.002)));fitAnnotation(anchor);},{passive:false});
+document.addEventListener('fullscreenchange',scheduleFit);
 $('annotationFullscreen').onclick=async()=>{const shell=$('annotationShell');if(document.fullscreenElement===shell){await document.exitFullscreen();return;}if(shell.classList.contains('annotation-expanded')){shell.classList.remove('annotation-expanded');return;}try{if(!shell.requestFullscreen)throw Error();await shell.requestFullscreen();}catch{shell.classList.add('annotation-expanded');}};
 function drawPolygons(){svg.replaceChildren();const ns='http://www.w3.org/2000/svg';const make=(tag,attrs)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);svg.append(e);return e;};
  for(const [ri,r] of [...regions,...(draft.length?[{operation:mode,points:draft}]:[])].entries()){const color=r.operation==='exclude'?'#fb7185':'#4ade80';make(r.points===draft?'polyline':'polygon',{points:r.points.map(p=>p.map(v=>v*1000).join(',')).join(' '),fill:color,'fill-opacity':'.18',stroke:color,'stroke-width':'2','vector-effect':'non-scaling-stroke'});for(const [pi,p] of r.points.entries())make('circle',{cx:p[0]*1000,cy:p[1]*1000,r:vertex?.[0]===ri&&vertex?.[1]===pi?9:5,fill:vertex?.[0]===ri&&vertex?.[1]===pi?'white':color});}
