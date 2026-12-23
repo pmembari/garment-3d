@@ -426,6 +426,10 @@ def capture_subject_quality():
         image=request.files['image'].read()
         box=json.loads(request.form['box'])
         if request.form.get('eco')!='1':
+            if request.form.get('setup_preview')=='1':
+                q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')))
+                mask=q.pop('mask')
+                return jsonify(report=q,mask=mask,attempt=None)
             return jsonify(analyze(image,box))
         import base64
         root=eco_path(request.form['session'])
