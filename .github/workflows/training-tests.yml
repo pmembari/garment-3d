@@ -24,8 +24,10 @@ jobs:
           else
             python -m pip install 'numpy==1.26.4'
           fi
-          python -m pip install tqdm Pillow opencv-python-headless==4.10.0.84 scipy plyfile
+          python -m pip install tqdm Pillow opencv-python-headless==4.10.0.84 scipy plyfile Flask
       - name: Run CPU-only tests
         run: python -m unittest discover -s tests -v
       - name: Compile Python sources
-        run: python -m compileall -q mouher3d tests
+        run: python -m compileall -q mouher3d mouher-dashboard tests
+      - name: Check studio JavaScript syntax
+        run: node --check mouher-dashboard/static/studio.js

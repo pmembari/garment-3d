@@ -50,12 +50,13 @@ def image_at(p, i):
 def regions_for(im):
     # Appearance clusters, not semantic labels. Deterministic spatial/color clustering.
     h, w = im.shape[:2]
-    small = cv2.resize(im, (min(320,w), max(1, round(h*min(320,w)/w))))
+    small = cv2.resize(im, (max(4,min(320,w)), max(4, round(h*min(320,w)/w))))
     lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
     y,x = np.indices(lab.shape[:2], dtype=np.float32)
     features = np.dstack((lab, x*24/max(1,lab.shape[1]), y*24/max(1,lab.shape[0])))
-    cv2.setRNGSeed(7)
-    _, labels, centers = cv2.kmeans(features.reshape(-1,5), 10, None,
+    with LOCK:
+        cv2.setRNGSeed(7)
+        _, labels, centers = cv2.kmeans(features.reshape(-1,5), 10, None,
         (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER,25,.5),1,cv2.KMEANS_PP_CENTERS)
     order = np.lexsort((centers[:,2],centers[:,1],centers[:,0]))
     remap = np.empty(10,np.uint8)
@@ -87,6 +88,10 @@ def resources():
 def register(app, token):
     app.register_blueprint(bp)
     app.config["STUDIO_TOKEN"] = token
+    for f in (HOME/"jobs").glob("*/job.json"):
+        d=read(f)
+        if d["status"] in ("Queued","Running"):
+            job_state(f.parent,status="Interrupted",error="Dashboard restarted; retry as a new job")
 
 @bp.get("/studio")
 def page():
@@ -152,6 +157,11 @@ def media_frame(ident,i,kind):
         frame = frame_path(p,i)
         if kind == "image": return send_file(frame,mimetype="image/jpeg")
         if kind == "mask": return send_file(p/"masks"/(frame.name+".png"),mimetype="image/png",max_age=0)
+        if kind == "foreground":
+            im=image_at(p,i); mask=cv2.imread(str(p/"masks"/(frame.name+".png")),0)
+            if mask is None: raise ValueError("Apply mask first")
+            rgba=cv2.cvtColor(im,cv2.COLOR_BGR2BGRA);rgba[:,:,3]=mask
+            return send_file(__import__("io").BytesIO(png_bytes(rgba)),mimetype="image/png",as_attachment=True,download_name=frame.stem+"-foreground.png")
         if kind == "regions": return send_file(__import__("io").BytesIO(png_bytes(regions_for(image_at(p,i)))),mimetype="image/png",max_age=0)
         raise ValueError("Unknown image type")
     except Exception as e: return error(e)
@@ -166,10 +176,17 @@ def edit():
             selected = d.get("selected",[])
             if not isinstance(selected,list) or any(type(x) is not int or not 0<=x<10 for x in selected): raise ValueError("Invalid regions")
             import base64
-            q = analyze(frame.read_bytes(),[.01,.01,.98,.98],compact=True,
-                        manual=d.get("base")!="auto",seed=d.get("seed"))
-            mask = cv2.imdecode(np.frombuffer(base64.b64decode(q["mask"]),np.uint8),0)//255
-            if d.get("base")=="regions": mask = np.isin(regions_for(im),selected).astype(np.uint8)
+            base=d.get("base")
+            if base=="auto":
+                q=analyze(frame.read_bytes(),[.01,.01,.98,.98],compact=True,seed=d.get("seed"))
+                mask=cv2.imdecode(np.frombuffer(base64.b64decode(q["mask"]),np.uint8),0)//255
+            elif base=="regions":mask=np.isin(regions_for(im),selected).astype(np.uint8)
+            elif base=="existing":
+                mask=cv2.imread(str(p/"masks"/(frame.name+".png")),0)
+                if mask is None:raise ValueError("No existing mask")
+                mask=mask//255
+            elif base=="empty":mask=np.zeros(im.shape[:2],np.uint8)
+            else:raise ValueError("Invalid mask base")
             mask = apply_regions(mask,d.get("polygons",[]))
             # Independent measurements use the actual edited mask.
             q = assess(im,mask)
@@ -364,4 +381,11 @@ def points(ident):
         v=PlyData.read(str(folder("jobs",ident)/"model.ply"))["vertex"].data
         step=max(1,len(v)//30000)
         return jsonify(np.column_stack([v[k][::step] for k in ("x","y","z")]).tolist())
+    except Exception as e:return error(e)
+
+@bp.get("/api/studio/media/<ident>/<int:i>/review")
+def frame_review(ident,i):
+    try:
+        p=folder("media",ident);f=frame_path(p,i);q=p/"masks"/(f.name+".json")
+        return jsonify(read(q) if q.exists() else {"qa":None})
     except Exception as e:return error(e)
