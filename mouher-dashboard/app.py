@@ -432,7 +432,15 @@ def capture_subject_quality():
         attempt=secrets.token_hex(16)
         q=analyze(image,box,compact=True)
         mask=base64.b64decode(q.pop('mask'))
+        step=request.form.get('step','')
+        if not re.fullmatch(r'(middle|upper|lower)_photo_[0-9]{3}',step):
+            raise ValueError('Invalid photo step')
         if q['passed']:
+            from capture_geometry import evaluate
+            q['geometry']=evaluate(root,step,image,mask)
+            q['passed']=bool(q['geometry']['passed'])
+        if q['passed']:
+            q['step']=step
             folder=root/'attempts'/attempt
             folder.mkdir(parents=True,exist_ok=False)
             (folder/'original.jpg').write_bytes(image)
@@ -461,7 +469,14 @@ def eco_accept():
                 if not re.fullmatch(r'[a-f0-9]{32}',attempt):raise ValueError('No valid analyzed capture')
                 folder=root/'attempts'/attempt
                 q=json.loads((folder/'quality.json').read_text())
-                if not q['passed']:raise ValueError('Quality failed')
+                if not q['passed'] or q.get('step')!=step or not q.get('geometry',{}).get('passed'):
+                    raise ValueError('Photo or geometric quality failed; capture this view again')
+                if (root/(step+'.json')).exists():
+                    raise ValueError('Accepted views are immutable; start a new session to recapture')
+                from capture_geometry import prior_steps
+                expected=[r['step'] for r in prior_steps(root,step)]
+                if expected!=[r['step'] for r in q['geometry']['references']]:
+                    raise ValueError('Reference views changed; analyze again')
                 record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation')}
                 # Preserve old accepted files on disk if a retake replaces them.
                 shutil.copyfile(folder/'original.jpg',root/record['file'])
