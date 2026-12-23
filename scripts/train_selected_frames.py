@@ -38,7 +38,7 @@ def main():
     print(f"SELECTED FRAMES: {len(names)}", flush=True)
     report = raw.geometry(root, product, names)
     registered = raw.dataset(root, product, report)
-    raw.train(root, product, registered, args.iterations, 2, 15)
+    raw.train(root, product, registered, args.iterations, 2, 10)
     if not any(p.stat().st_size > 0 for p in (dst / "09_web_export").rglob("*.ply")):
         raise RuntimeError("No nonempty Gaussian PLY exported")
     print("GAUSSIAN TRAINING COMPLETE", flush=True)

@@ -220,7 +220,7 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
     if tqdm is not None:
         bar = tqdm(total=total, initial=starting if total else 0,
                    desc=f"Mouher {stage}", unit="iter" if stage == "train" else "job",
-                   dynamic_ncols=True, mininterval=1, leave=True, file=sys.stderr)
+                   dynamic_ncols=True, mininterval=10, leave=True, file=sys.stderr)
     last_persist = started
 
     def heartbeat():
@@ -268,6 +268,7 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
                     except (OSError, subprocess.SubprocessError):
                         snapshot["compiler_workers"] = {}
                 telemetry.update(**snapshot)
+                print("MOUHER_HEARTBEAT "+json.dumps({"time":time.time(),"stage":stage,**snapshot}),flush=True)
                 gauge = (f"{done}/{effective_total} ({done*100/effective_total:.1f}%)"
                          if known and effective_total else "unknown")
                 if bar is not None and known:
@@ -293,6 +294,13 @@ def run_logged(command, telemetry, stage, *, total=None, starting=0, env=None):
             clean = ANSI.sub("", raw)
             found = parse_build(clean) if stage == "compile" else None
             step = parse_step(clean, total) if stage == "train" and total else None
+            if stage == "train" and clean.startswith("MOUHER_METRICS "):
+                try:
+                    packet=json.loads(clean.split(" ",1)[1])
+                    step=max((int(v["step"]) for k,v in packet["metrics"].items() if k.startswith("Train") and 0<=int(v["step"])<=total),default=last_progress)
+                    telemetry.event("metrics", **packet)
+                except (ValueError,KeyError,TypeError):
+                    pass
             with progress_lock:
                 now = time.monotonic()
                 if found:
@@ -538,7 +546,10 @@ def main(argv=None):
         ]
         run_logged(compile_cmd, telemetry, "compile",
                    env={"NINJA_STATUS": "[%f/%t] ", "VERBOSE": "1"})
-        cmd = ["ns-train", "splatfacto", "--max-num-iterations", str(args.iterations),
+        cmd = [sys.executable, "-u", "-m", "mouher3d.metric_bridge", "splatfacto", "--max-num-iterations", str(args.iterations),
+               "--vis", "tensorboard", "--logging.local-writer.enable", "False",
+               "--logging.steps-per-log", "100", "--steps-per-eval-image", "500",
+               "--steps-per-eval-batch", "500", "--steps-per-eval-all-images", str(args.iterations + 1),
                "--steps-per-save", "500", "--output-dir", str(output),
                "--viewer.quit-on-train-completion", "True"]
         if checkpoint:

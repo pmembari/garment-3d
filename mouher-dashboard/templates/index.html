@@ -20,17 +20,37 @@ function renderJobs(){
  document.querySelectorAll('[data-job]').forEach(r=>r.onclick=()=>{selectedJob=r.dataset.job;jobTab='graph';jobStage=null;logQuery='';renderJobs()});
  const j=rows.find(x=>x.id===selectedJob),detail=document.querySelector('#jobdetail');detail.hidden=!j;if(!j)return;
  const old=detail.querySelector('pre'),scroll=old?.scrollTop||0; if(detail.contains(document.activeElement)&&document.activeElement.id==='job-log-search')return;
- detail.innerHTML='<header><div><h2>'+esc(j.name||'Remote job')+'</h2><small>'+esc(j.id)+'</small></div><span class="pill '+tone(stateOf(j))+'">'+esc(j.status)+'</span></header><dl>'+[['Created',new Date(j.created*1000).toLocaleString()],['Command timeout',j.hours?j.hours+' h':'Unknown'],['Exit code',j.exit_code??'Unavailable'],['Remote reference',j.remote_ref||'Unavailable']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl><div class="jobtabs">'+['graph','logs'].map(t=>'<button data-tab="'+t+'" class="'+(jobTab===t?'active':'')+'">'+(t==='graph'?'Execution DAG':'Logs')+'</button>').join('')+'</div>';
+ detail.innerHTML='<header><div><h2>'+esc(j.name||'Remote job')+'</h2><small>'+esc(j.id)+'</small></div><span class="pill '+tone(stateOf(j))+'">'+esc(j.status)+'</span></header><dl>'+[['Created',new Date(j.created*1000).toLocaleString()],['Command timeout',j.hours?j.hours+' h':'Unknown'],['Exit code',j.exit_code??'Unavailable'],['Remote reference',j.remote_ref||'Unavailable']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl><div class="jobtabs">'+['graph','metrics','logs'].map(t=>'<button data-tab="'+t+'" class="'+(jobTab===t?'active':'')+'">'+(t==='graph'?'Execution DAG':t==='metrics'?'Live metrics':'Logs')+'</button>').join('')+'</div>';
+ if(jobTab==='metrics'){
+ const hb=j.last_train_heartbeat||{},packet=j.training_metrics||{},m=packet.metrics||{};
+ const val=k=>m[k]?.value;
+ const fmt=(v,d=3)=>Number.isFinite(v)?v.toLocaleString(undefined,{maximumFractionDigits:d}):'—';
+ const current=hb.progress_current,total=hb.progress_total;
+ const percent=total?Math.min(100,current/total*100):null;
+ const evalKey='Eval Images Metrics/';
+ const cards=[['Train loss',val('Train Loss')],['Train PSNR (dB)',val('Train Metrics Dict/psnr')],['Eval PSNR (dB)',val(evalKey+'psnr')],['Eval SSIM',val(evalKey+'ssim')],['Eval LPIPS',val(evalKey+'lpips')],['Gaussians',val('Train Metrics Dict/gaussian_count')],['Iteration ms',Number.isFinite(val('Train Iter (time)'))?1000*val('Train Iter (time)'):null],['Rays/s',val('Train Rays / Sec')],['GPU %',hb.gpu_util_pct],['VRAM MiB',hb.gpu_vram_mib],['Available RAM MiB',hb.ram_available_mib],['ETA seconds',hb.eta_seconds]];
+ detail.innerHTML+='<h3>Training monitor · refresh 10 s</h3><p>'+esc(percent===null?'Waiting for structured telemetry':fmt(percent,1)+'% · '+current+' / '+total)+'</p><progress max="100" value="'+(percent??0)+'" style="width:100%"></progress><p>Last metric sample: '+esc(packet.time?new Date(packet.time*1000).toLocaleTimeString():'—')+' · Evaluation step: '+esc(m[evalKey+'psnr']?.step??'—')+'</p><div class="metrics" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr))">'+cards.map(([k,v])=>'<article><small>'+esc(k)+'</small><h2>'+esc(fmt(v))+'</h2></article>').join('')+'</div><p>Evaluation is sampled from the configured evaluation set; raw-all-frames uses training views, not held-out validation.</p>';
+ const series=[['Train Loss','Training loss'],[evalKey+'psnr','Evaluation PSNR']];
+ for(const [key,label] of series){
+ const pts=(j.metric_history||[]).map(p=>p.metrics?.[key]).filter(p=>p&&Number.isFinite(p.value)&&Number.isFinite(p.step));
+ const unique=[...new Map(pts.map(p=>[p.step,p])).values()];
+ if(unique.length<2)continue;
+ const xs=unique.map(p=>p.step),ys=unique.map(p=>p.value),lo=Math.min(...ys),hi=Math.max(...ys),xmin=Math.min(...xs),xmax=Math.max(...xs);
+ const coords=unique.map(p=>(30+540*(p.step-xmin)/Math.max(1,xmax-xmin))+','+(130-110*(p.value-lo)/Math.max(1e-9,hi-lo))).join(' ');
+ detail.innerHTML+='<h3>'+esc(label)+'</h3><svg viewBox="0 0 600 155" style="width:100%;max-height:200px"><path d="M30 10 V130 H570" fill="none" stroke="#64748b"/><polyline points="'+coords+'" fill="none" stroke="#818cf8" stroke-width="2"/><text x="32" y="12" fill="currentColor" font-size="10">'+esc(fmt(hi))+'</text><text x="32" y="145" fill="currentColor" font-size="10">'+xmin+'</text><text x="570" y="145" text-anchor="end" fill="currentColor" font-size="10">'+xmax+'</text></svg>';
+ }
+ }
  if(jobTab==='graph'){
  detail.innerHTML+='<div class="jobdag">'+(j.stages||[]).map((n,i)=>'<button type="button" data-stage="'+esc(n.id)+'" class="jobnode '+tone(n.status)+'" aria-pressed="'+(jobStage===n.id)+'"><small>STEP '+(i+1)+'</small><strong>'+esc(n.label)+'</strong><span>'+esc(n.status)+'</span><small>'+(n.started?duration((n.ended||Date.now()/1000)-n.started):'—')+'</small></button>').join('<span class="jobarrow" aria-hidden="true">→</span>')+'</div><small>Provider lifecycle stages; unobserved events are marked Unknown.</small>';
  }
  if(jobTab==='logs'||jobStage){
  const stage=(j.stages||[]).find(n=>n.id===jobStage);
  const raw=stage?(j.stage_logs?.[stage.id]||''):j.log||'';
- const shown=logQuery?raw.split('\n').filter(l=>l.toLowerCase().includes(logQuery.toLowerCase())).join('\n'):raw;
+ const readable=raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,"").split("\n").filter(l=>!/^\s*(?:Step \(% Done\)|-{10,}|\d+\s*\(\s*\d+(?:\.\d+)?%\))/.test(l)).join("\n");
+ const shown=logQuery?readable.split('\n').filter(l=>l.toLowerCase().includes(logQuery.toLowerCase())).join('\n'):readable;
  detail.innerHTML+='<h3>'+esc(stage?stage.label+' logs':'Full job logs')+'</h3><div class="jobfilters"><input id="job-log-search" placeholder="Search logs" value="'+esc(logQuery)+'"><button id="job-log-follow">Auto-scroll: '+(autoFollow?'ON':'OFF')+'</button><button id="job-log-download">Download logs</button></div><pre class="joblog">'+esc(shown||(raw?'No matching lines.':'No recorded output yet. Older jobs may only have full logs.'))+'</pre>';
  const pre=detail.querySelector('pre');pre.scrollTop=autoFollow?pre.scrollHeight:scroll;
- const input=detail.querySelector('#job-log-search');input.oninput=()=>{logQuery=input.value;pre.textContent=raw.split('\n').filter(l=>l.toLowerCase().includes(logQuery.toLowerCase())).join('\n')||'No matching lines.'};
+ const input=detail.querySelector('#job-log-search');input.oninput=()=>{logQuery=input.value;pre.textContent=readable.split('\n').filter(l=>l.toLowerCase().includes(logQuery.toLowerCase())).join('\n')||'No matching lines.'};
  detail.querySelector('#job-log-follow').onclick=()=>{autoFollow=!autoFollow;renderJobs()};
  detail.querySelector('#job-log-download').onclick=()=>{const url=URL.createObjectURL(new Blob([raw],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=j.id+'-'+(stage?stage.id:'full')+'.log';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
  }
@@ -38,7 +58,7 @@ function renderJobs(){
  detail.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{jobTab=b.dataset.tab;jobStage=null;logQuery='';renderJobs()});
 }
 async function pollJobs(){try{const r=await fetch('/api/jobs');if(!r.ok)return;const d=await r.json();notifyJobs(d.jobs);jobData=d.jobs.slice().sort((a,b)=>b.created-a.created);if(currentView==='jobs')renderJobs()}catch(e){console.error(e)}}
-async function poll(){try{data=await(await fetch('/api/state')).json();render();renderLauncher();await pollJobs()}catch(e){console.error(e)}}poll();setInterval(poll,2500);
+async function poll(){try{data=await(await fetch('/api/state')).json();render();renderLauncher();await pollJobs()}catch(e){console.error(e)}}let polling=false;async function scheduledPoll(){if(polling)return;polling=true;try{await poll()}finally{polling=false}}scheduledPoll();setInterval(scheduledPoll,10000);
 
 let folderTarget=null,folderPath=null;
 async function browseFolder(id){folderTarget=id;const d=document.querySelector('#folder-dialog');if(!d.open)d.showModal();await loadFolder(document.querySelector('#'+id).value||'')}

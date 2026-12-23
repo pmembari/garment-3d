@@ -115,6 +115,22 @@ class Jobs:
     def _append_locked(self, ident, line, key):
         job = self.items[ident]
         job["log"] += line
+        # Structured samples persist with the job, independent of ANSI output.
+        for marker in ("MOUHER_METRICS ", "MOUHER_HEARTBEAT "):
+            if marker not in line:continue
+            try:
+                packet=json.loads(line.split(marker,1)[1].strip())
+                if not isinstance(packet,dict):continue
+                if marker.startswith("MOUHER_METRICS"):
+                    job["training_metrics"]=packet
+                    history=job.setdefault("metric_history",[])
+                    history.append(packet)
+                    del history[:-300]
+                else:
+                    job["training_heartbeat"]=packet
+                    if packet.get("stage")=="train":job["last_train_heartbeat"]=packet
+            except (ValueError,TypeError):
+                pass
         if key:
             logs = job.setdefault("stage_logs", {})
             logs[key] = logs.get(key, "") + line

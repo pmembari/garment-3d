@@ -48,7 +48,7 @@ def main():
     env=os.environ.copy()
     env["PATH"]=str(raw.ENV/"bin")+os.pathsep+env.get("PATH","")
     env["MPLBACKEND"]="Agg"
-    subprocess.run([str(raw.ENV/"bin/python"),"-u","-m","mouher3d.training","--root",str(root),"--product",product,"--iterations",str(a.iterations),"--max-jobs","2","--heartbeat","15","--export","--raw-all-frames","--foreground-v3"],env=env,check=True)
+    subprocess.run([str(raw.ENV/"bin/python"),"-u","-m","mouher3d.training","--root",str(root),"--product",product,"--iterations",str(a.iterations),"--max-jobs","2","--heartbeat","10","--export","--raw-all-frames","--foreground-v3"],env=env,check=True)
     if not any(f.stat().st_size>0 for f in (dst/"09_web_export").rglob("*.ply")):
         raise RuntimeError("No Gaussian PLY")
     print("HUMAN GAUSSIAN COMPLETE (static, masked loss)",flush=True)
