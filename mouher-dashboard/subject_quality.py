@@ -3,7 +3,28 @@ import cv2
 import numpy as np
 import base64
 
-def analyze(raw, box, compact=False):
+def apply_regions(mask, regions):
+    """Apply ordered normalized include/exclude polygons, preserving holes in the base mask."""
+    if not isinstance(regions,list) or len(regions)>64:
+        raise ValueError("Maximum 64 polygon regions")
+    h,w=mask.shape
+    out=mask.copy()
+    for region in regions:
+        if not isinstance(region,dict) or region.get("operation") not in ("include","exclude"):
+            raise ValueError("Invalid polygon operation")
+        points=region.get("points")
+        if not isinstance(points,list) or not 3<=len(points)<=256:
+            raise ValueError("Polygon needs 3 to 256 points")
+        for p in points:
+            if not isinstance(p,list) or len(p)!=2 or not all(type(v) in (int,float) and np.isfinite(v) and 0<=v<=1 for v in p):
+                raise ValueError("Invalid normalized polygon coordinate")
+        pts=np.rint(np.array(points)*[w-1,h-1]).astype(np.int32)
+        if abs(cv2.contourArea(pts))<1:
+            raise ValueError("Polygon is too small")
+        cv2.fillPoly(out,[pts],1 if region["operation"]=="include" else 0)
+    return out
+
+def analyze(raw, box, compact=False, regions=None, manual=False, seed=None):
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Invalid image")
@@ -23,8 +44,22 @@ def analyze(raw, box, compact=False):
     if x1-x0<5 or y1-y0<5:
         raise ValueError("Subject selection too small")
     labels=np.zeros((sh,sw),np.uint8)
-    cv2.grabCut(small,labels,(x0,y0,x1-x0,y1-y0),None,None,5,cv2.GC_INIT_WITH_RECT)
-    mask=np.isin(labels,[1,3]).astype(np.uint8)
+    if not manual:
+        if seed is not None:
+            if not isinstance(seed,list) or len(seed)!=2 or not all(type(v) in (int,float) and np.isfinite(v) and 0<=v<=1 for v in seed):
+                raise ValueError("Invalid subject tap")
+            sx,sy=round(seed[0]*(sw-1)),round(seed[1]*(sh-1))
+            labels[y0:y1,x0:x1]=cv2.GC_PR_BGD
+            cv2.circle(labels,(sx,sy),max(3,min(sw,sh)//18),cv2.GC_PR_FGD,-1)
+            cv2.circle(labels,(sx,sy),3,cv2.GC_FGD,-1)
+            cv2.grabCut(small,labels,None,None,None,5,cv2.GC_INIT_WITH_MASK)
+        else:
+            cv2.grabCut(small,labels,(x0,y0,x1-x0,y1-y0),None,None,5,cv2.GC_INIT_WITH_RECT)
+    base=np.isin(labels,[1,3]).astype(np.uint8)
+    # Keep full-resolution polygon edits; the small mask is only for QA.
+    full=cv2.resize(base,(w,h),interpolation=cv2.INTER_NEAREST)
+    full=apply_regions(full,regions or [])
+    mask=cv2.resize(full,(sw,sh),interpolation=cv2.INTER_NEAREST)
     ys,xs=np.where(mask)
     area=float(mask.mean())
     margin=min(xs.min()/sw,ys.min()/sh,(sw-1-xs.max())/sw,(sh-1-ys.max())/sh) if len(xs) else 0
@@ -39,18 +74,19 @@ def analyze(raw, box, compact=False):
     residual=np.abs(gray.astype(np.float32)-smooth)
     flat=inside & (np.abs(cv2.Sobel(gray,cv2.CV_32F,1,0))+np.abs(cv2.Sobel(gray,cv2.CV_32F,0,1))<25)
     noise=float(np.median(residual[flat])) if flat.sum()>=100 else None
-    checks=dict(subject=.02<=area<=.85, framing=margin>=.025 and prompt_margin>=.005,
+    checks=dict(subject=.02<=area<=.85, framing=margin>=.025 and (bool(regions) or prompt_margin>=.005),
                 lighting=bool(pixels.size and 45<=light<=215 and (pixels<20).mean()<.35 and (pixels>245).mean()<.35),
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
     checks={k:bool(v) for k,v in checks.items()}
-    full=cv2.resize(mask*255,(w,h),interpolation=cv2.INTER_NEAREST)
+    full=full*255
     def png(a):
         ok,b=cv2.imencode(".png",a)
         if not ok: raise ValueError("PNG encoding failed")
         return base64.b64encode(b).decode("ascii")
     report=dict(passed=all(checks.values()),checks=checks,area=area,margin=float(margin),
-                light=light,sharpness=sharp,noise=noise,method="grabcut_box_experimental",
+                light=light,sharpness=sharp,noise=noise,method="manual_multipolygon" if manual else "grabcut_multipolygon",
+                regions=regions or [],manualBase=bool(manual),seed=seed,
                 mask=png(full))
     if not compact:
         rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA);rgba[:,:,3]=full
