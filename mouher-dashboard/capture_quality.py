@@ -41,6 +41,16 @@ def process(source,dest,mode,checks,maximum,progress):
         if duration<15:blockers.append("Record at least 15 seconds with complete coverage")
         if mode=="motion":blockers.append("Dynamic reconstruction is not supported")
         report=dict(version="MCS-1.0",mode=mode,score=sum(x[2] for x in rows if x[1]),checks=rows,blockers=blockers,accepted=not blockers,metadata=dict(width=w,height=h,fps=fps,duration=duration),dataset=None)
+        states={}
+        for name,passed,points,detail,advice in rows:
+            if name in ("Coverage","Stillness","Visibility"):
+                states[name]="pass" if passed else "unverified"
+            elif name=="Lighting":
+                states[name]="fail" if variation>18 or clipped>.25 else ("pass" if passed else "unverified")
+            else:
+                states[name]="pass" if passed else "fail"
+        known=sum(x[2] for x in rows if states[x[0]]!="unverified")
+        report.update(states=states,verified_weight=known,verified_score=round(100*report["score"]/known) if known else None)
         if blockers:return report
         progress("Extracting frames")
         dest.mkdir(parents=True,exist_ok=False)
