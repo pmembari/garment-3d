@@ -148,13 +148,17 @@ def main():
         return
     backend=a.backend_dir.expanduser().resolve()
     env_dir=a.env_dir.expanduser().resolve()
-    if not backend.exists():
-        backend.parent.mkdir(parents=True,exist_ok=True)
-        run(["git","clone",UPSTREAM,backend],stage="CLONE BACKEND")
-    run(["git","-C",backend,"checkout","--detach",REV],stage="PIN BACKEND")
-    run(["git","-C",backend,"submodule","update","--init","--recursive"],stage="SUBMODULES")
-    setup=Path(__file__).resolve().parents[1]/"scripts/setup_v8.sh"
-    run(["bash",setup,backend,env_dir],stage="ENVIRONMENT SETUP")
+    if os.environ.get("MOUHER_PREBUILT_ONLY")=="1":
+        if not (backend/"scripts/inference/to_gs_ply.py").is_file() or not (env_dir/".lhmpp-ready-v1").is_file() or not model_path:
+            raise RuntimeError("Prebuilt LHM++ runtime incomplete")
+    else:
+        if not backend.exists():
+            backend.parent.mkdir(parents=True,exist_ok=True)
+            run(["git","clone",UPSTREAM,backend],stage="CLONE BACKEND")
+        run(["git","-C",backend,"checkout","--detach",REV],stage="PIN BACKEND")
+        run(["git","-C",backend,"submodule","update","--init","--recursive"],stage="SUBMODULES")
+        setup=Path(__file__).resolve().parents[1]/"scripts/setup_v8.sh"
+        run(["bash",setup,backend,env_dir],stage="ENVIRONMENT SETUP")
     python=env_dir/"bin/python"
     with tempfile.TemporaryDirectory(prefix="mouher-v8-") as tmp:
         ply=Path(tmp)/"avatar.ply"

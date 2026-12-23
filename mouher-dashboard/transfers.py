@@ -50,6 +50,7 @@ def run_colab(jobs, ident, prefix, gpu, root, command, dataset, setup, output):
     jobs.update(ident,status="Running",remote_ref=session)
     identity = jobs.base / 'profiles' / prefix[1] / 'home' / '.ssh' / 'mouher_ed25519'
     attempted = False
+    bundle = None
     with tempfile.TemporaryDirectory(prefix="mouher-transfer-") as tmp:
         tmp = Path(tmp)
         def prepare():
@@ -73,6 +74,11 @@ def run_colab(jobs, ident, prefix, gpu, root, command, dataset, setup, output):
                 if cmd == "ssh" and "--identity" not in result.stdout:
                     raise RuntimeError("Installed Colab CLI needs an update for managed SSH.")
                 jobs.append(ident,"CLI capability verified: "+cmd+"\n")
+            if setup == "bash scripts/activate_runtime.sh v9-t4":
+                from runtime_registry import runtime_bundle
+                nonlocal bundle
+                bundle=runtime_bundle()
+                jobs.append(ident,"Local runtime checksum verified before GPU provisioning.\n")
             archive(root,tmp/"project.tar.gz")
             if dataset:
                 archive(dataset,tmp/"data.tar.gz")
@@ -87,6 +93,10 @@ def run_colab(jobs, ident, prefix, gpu, root, command, dataset, setup, output):
                     if p.exists():
                         call(["upload","-s",session,str(p),f"{remote}/{p.name}"],1800)
                         ssh(f"tar -xzf {remote}/{p.name} -C {remote}/{name}")
+                if bundle:
+                    path,meta=bundle
+                    call(["upload","-s",session,str(path),f"{remote}/runtime.tar.zst"],7200)
+                    ssh(f"printf '%s  runtime.tar.zst\\n' {meta['sha256']} > {remote}/runtime.sha256")
             stage("upload",upload)
             def shell(cmd):
                 import shlex

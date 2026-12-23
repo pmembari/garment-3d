@@ -292,6 +292,41 @@ def clean_start():
 @app.get('/api/jobs')
 def job_list():
     return jsonify(jobs=jobs.snapshot())
+from runtime_registry import runtime_bundle, SETUP as RUNTIME_SETUP
+runtime_build={'status':'Idle','log':''}
+
+def build_local_runtime():
+    try:
+        with subprocess.Popen(['bash',str(ROOT/'scripts/build_runtime.sh')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',stdin=subprocess.DEVNULL) as proc:
+            for line in proc.stdout:
+                runtime_build['log']=(runtime_build['log']+line)[-100000:]
+            if proc.wait():raise RuntimeError('Local build failed; see log')
+        runtime_bundle()
+        runtime_build['status']='Completed'
+    except Exception as e:
+        runtime_build.update(status='Failed',log=runtime_build['log']+'\n'+str(e))
+
+@app.get('/runtimes')
+def runtimes_page():
+    return render_template('runtimes.html',token=token)
+
+@app.get('/api/runtimes')
+def runtime_status():
+    try:
+        _,meta=runtime_bundle(False)
+    except ValueError:
+        meta=None
+    return jsonify(build=runtime_build,manifest=meta,docker=bool(shutil.which('docker')))
+
+@app.post('/api/runtimes/build')
+def runtime_build_start():
+    with lock:
+        if runtime_build['status']=='Running' or jobs.active or maintenance['status'] in ('Running','Restarting'):
+            return jsonify(error='Another build, job or maintenance operation is active'),409
+        runtime_build.update(status='Running',log='')
+        pool.submit(build_local_runtime)
+    return jsonify(ok=True),202
+
 @app.post('/api/jobs')
 def job_launch():
     if maintenance['status'] in ('Running','Restarting'):return jsonify(error='Maintenance in progress.'),409
@@ -299,6 +334,11 @@ def job_launch():
     p=d.get('profile')
     if p not in profiles() or d.get('provider') not in ('colab','kaggle'):abort(400)
     try:
+        if runtime_build['status']=='Running':raise ValueError('Local runtime build is active')
+        if 'scripts/train_v9.py' in (d.get('command') or ''):
+            if d.get('setup')!=RUNTIME_SETUP or d.get('provider')!='colab' or d.get('gpu')!='T4':
+                raise ValueError('V9 requires the prebuilt Colab T4 runtime')
+            runtime_bundle(False)
         ident=jobs.launch(p,profiles()[p]['email'],None,d.get('gpu'),provider=d['provider'],directory=d.get('directory'),command=d.get('command'),hours=d.get('hours',2),username=onboarding.get(p,{}).get('username'),dataset=d.get('dataset'),setup=d.get('setup'),output=d.get('output'))
     except (ValueError,SyntaxError,OSError) as e:
         return jsonify(error=str(e)),400

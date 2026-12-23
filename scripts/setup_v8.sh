@@ -30,11 +30,17 @@ if [ ! -f "$ENV/.lhmpp-ready-v1" ]; then
   "$P" -m pip install --no-deps --force-reinstall 'gsplat==1.4.0+pt23cu121' --index-url https://docs.gsplat.studio/whl/pt23cu121
   "$P" -m pip install spconv-cu121
   "$P" -m pip install --only-binary=:all: torch_scatter -f https://data.pyg.org/whl/torch-2.3.0+cu121.html
+  "$P" -m pip install fvcore iopath
   "$P" -m pip install --no-index --no-cache-dir pytorch3d -f https://dl.fbaipublicfiles.com/pytorch3d/packaging/wheels/py310_cu121_pyt230/download.html
   echo "V8 SETUP: CUDA extensions"
   "$P" -m pip install --no-build-isolation ./lib/pointops
   "$P" -m pip install --no-build-isolation git+https://github.com/ashawkey/diff-gaussian-rasterization/
   "$P" -m pip install --no-build-isolation git+https://github.com/camenduru/simple-knn/
+fi
+if [ "${MOUHER_BUILD_ONLY:-0}" = 1 ]; then
+  "$P" -c 'import torch, pytorch3d, torch_scatter, spconv, diff_gaussian_rasterization, simple_knn'
+  touch "$ENV/.lhmpp-ready-v1"
+  exit 0
 fi
 "$P" - <<'PY'
 import torch

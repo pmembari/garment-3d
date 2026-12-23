@@ -15,11 +15,14 @@ curl --fail --location --retry 3 https://dl.fbaipublicfiles.com/segment_anything
 import torch
 from sam2.build_sam import build_sam2_video_predictor
 from torchvision.models.detection import retinanet_resnet50_fpn_v2, RetinaNet_ResNet50_FPN_V2_Weights
-assert torch.cuda.is_available()
-print("V9 GPU", torch.cuda.get_device_name(0), torch.cuda.get_device_properties(0).total_memory//2**20, "MiB")
+import os
+build_only=os.environ.get("MOUHER_BUILD_ONLY")=="1"
+if not build_only:
+    assert torch.cuda.is_available()
+    print("V9 GPU", torch.cuda.get_device_name(0), torch.cuda.get_device_properties(0).total_memory//2**20, "MiB")
 det=retinanet_resnet50_fpn_v2(weights=RetinaNet_ResNet50_FPN_V2_Weights.DEFAULT)
 del det
-model=build_sam2_video_predictor("configs/sam2.1/sam2.1_hiera_l.yaml","/content/mouher-v9-weights/sam2.1_hiera_large.pt",device="cuda")
+model=build_sam2_video_predictor("configs/sam2.1/sam2.1_hiera_l.yaml","/content/mouher-v9-weights/sam2.1_hiera_large.pt",device="cpu" if build_only else "cuda")
 print("V9 SEGMENTATION READY",flush=True)
 PY
 # LHM++ has its own environment, with CUDA 12.1 extension compatibility.

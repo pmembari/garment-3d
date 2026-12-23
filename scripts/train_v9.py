@@ -14,6 +14,9 @@ def main():
     p.add_argument("--references",type=int,default=8,choices=range(1,9))
     p.add_argument("--preprocess-only",action="store_true")
     a=p.parse_args()
+    if not Path("/content/mouher-runtime-ready").is_file():
+        raise RuntimeError("Activate the locally built runtime first")
+    os.environ.update(MOUHER_PREBUILT_ONLY="1",TORCH_HOME="/content/mouher-torch-cache",HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",PIP_NO_INDEX="1",PIP_DISABLE_PIP_VERSION_CHECK="1")
     source=Path(os.environ["MOUHER_DATA"])
     if (source/"01_frames").is_dir():source=source/"01_frames"
     root=Path(os.environ["MOUHER_OUTPUT"])
@@ -36,7 +39,7 @@ def main():
         subprocess.run(["/content/mouher-v9-segment/bin/python","-u","scripts/preprocess_v9.py",str(source),str(product),"--references",str(a.references)],check=True)
         if not a.preprocess_only:
             stage[0]="pretrained_inference"
-            subprocess.run(["/content/mouher-lhmpp-env/bin/python","-u","-m","mouher3d.pretrained_v8","--root",str(root),"--product",product.name,"--references",str(a.references),"--allow-gaps","--run","v9"],check=True)
+            subprocess.run(["/content/mouher-lhmpp-env/bin/python","-u","-m","mouher3d.pretrained_v8","--root",str(root),"--product",product.name,"--references",str(a.references),"--allow-gaps","--run","v9","--model-path",Path("/content/mouher-model-path").read_text().strip()],check=True)
             ply=product/"11_pretrained_v8/v9/avatar.ply"
             if not ply.is_file() or ply.stat().st_size<1024:raise RuntimeError("No avatar export")
         (product/"v9_report.json").write_text(json.dumps(dict(mode="preprocess_only" if a.preprocess_only else "canonical_pretrained",sampled_peak_gpu_mib=peak[0],held_out_evaluation=None,source_motion_reconstruction=False),indent=2))
