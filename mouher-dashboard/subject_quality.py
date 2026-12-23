@@ -24,7 +24,7 @@ def apply_regions(mask, regions):
         cv2.fillPoly(out,[pts],1 if region["operation"]=="include" else 0)
     return out
 
-def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None):
+def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None, mobile_mask=None, mobile_model=None):
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Invalid image")
@@ -50,7 +50,7 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
         raise ValueError("Maximum 128 guidance points")
     if seed is not None:
         prompts = [{"point":seed,"positive":True}] + prompts
-    if not manual and selected is None:
+    if not manual and selected is None and mobile_mask is None:
         if prompts:
             labels[y0:y1,x0:x1]=cv2.GC_PR_BGD
             for item in prompts:
@@ -70,6 +70,13 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
             cv2.grabCut(small,labels,(x0,y0,x1-x0,y1-y0),None,None,5,cv2.GC_INIT_WITH_RECT)
     base=np.isin(labels,[1,3]).astype(np.uint8)
     full=cv2.resize(base,(w,h),interpolation=cv2.INTER_NEAREST)
+    if mobile_mask is not None:
+        if mobile_model not in ('selfie','human') or manual or selected is not None:
+            raise ValueError('Invalid mobile mask configuration')
+        supplied=cv2.imdecode(np.frombuffer(mobile_mask,np.uint8),cv2.IMREAD_GRAYSCALE)
+        if supplied is None or supplied.size>1024*1024 or not np.isin(supplied,[0,255]).all():
+            raise ValueError('Invalid binary mobile mask')
+        full=cv2.resize(supplied//255,(w,h),interpolation=cv2.INTER_NEAREST)
     if selected is not None:
         if not isinstance(selected,list) or any(type(k) is not int or not 0<=k<10 for k in selected):
             raise ValueError("Invalid color region selection")
@@ -92,7 +99,7 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
     residual=np.abs(gray.astype(np.float32)-smooth)
     flat=inside & (np.abs(cv2.Sobel(gray,cv2.CV_32F,1,0))+np.abs(cv2.Sobel(gray,cv2.CV_32F,0,1))<25)
     noise=float(np.median(residual[flat])) if flat.sum()>=100 else None
-    checks=dict(subject=.02<=area<=.85, framing=margin>=.025 and (bool(regions or strokes or selected is not None) or prompt_margin>=.005),
+    checks=dict(subject=.02<=area<=.85, framing=margin>=.025 and (bool(regions or strokes or selected is not None or mobile_mask is not None) or prompt_margin>=.005),
                 lighting=bool(pixels.size and 45<=light<=215 and (pixels<20).mean()<.35 and (pixels>245).mean()<.35),
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
@@ -103,7 +110,7 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
         if not ok: raise ValueError("PNG encoding failed")
         return base64.b64encode(b).decode("ascii")
     report=dict(passed=all(checks.values()),checks=checks,area=area,margin=float(margin),
-                light=light,sharpness=sharp,noise=noise,method="manual_multipolygon" if manual else "grabcut_multipolygon",
+                light=light,sharpness=sharp,noise=noise,method=("browser_mediapipe_"+mobile_model) if mobile_mask is not None else "manual_multipolygon" if manual else "color_regions" if selected is not None else "grabcut_multipolygon",
                 regions=regions or [],manualBase=bool(manual),seed=seed,prompts=prompts,strokes=strokes,selected=selected,
                 mask=png(full))
     if not compact:

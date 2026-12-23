@@ -33,3 +33,5 @@ jobs:
         run: node --check mouher-dashboard/static/studio.js
       - name: Check guided annotation syntax
         run: node --check mouher-dashboard/static/capture-studio.js
+      - name: Check mobile model adapter syntax
+        run: node --check mouher-dashboard/static/mobile-segmentation.js
