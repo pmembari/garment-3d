@@ -1,0 +1,3 @@
+## Local mobile segmentation assets
+
+Run `bash start.sh` from `mouher-dashboard`. The startup downloads MediaPipe Tasks Vision 0.10.21 from npm and two versioned TFLite models from Google model storage, verifies npm SHA-512 integrity and checks binary headers, and saves local SHA-256 digests. Subsequent starts reuse verified files. Browser requests use same-origin static paths only; no images are sent to external asset hosts. Initial installation needs network access on the dashboard computer. If it fails, retry `.venv/bin/python install_mobile_assets.py` from that folder; manual capture remains available. Model weights are not embedded in git. Actual browser inference is verified only when a model runs successfully on an image.

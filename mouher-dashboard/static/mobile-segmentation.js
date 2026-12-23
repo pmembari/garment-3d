@@ -1,19 +1,24 @@
 /* Browser-only neural segmentation. No image is sent to model hosting services. */
 (() => {
 'use strict';
-const version='0.10.22';
-const cdn='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+version;
+const version='0.10.21';
+const local='/static/vendor/mediapipe-'+version;
 const models={
- selfie:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite',
- human:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'
+ selfie:local+'/selfie.tflite',
+ human:local+'/human.tflite'
 };
 const names=['Background','Hair','Body skin','Face skin','Clothes','Other'];
 let instance=null,key=null,vision=null,tail=Promise.resolve();
 async function load(model){
  if(instance&&key===model)return instance;
  if(instance){instance.close();instance=null;key=null;}
- if(!vision)vision=await import(cdn+'/vision_bundle.mjs');
- const files=await vision.FilesetResolver.forVisionTasks(cdn+'/wasm');
+ if(!vision){
+  const response=await fetch(local+'/manifest.json',{cache:'no-store'});
+  if(!response.ok)throw Error('Local model assets missing. On dashboard computer run .venv/bin/python install_mobile_assets.py, then refresh.');
+  const manifest=await response.json();if(manifest.version!==version)throw Error('Local model asset version mismatch');
+  vision=await import(local+'/vision_bundle.mjs');
+ }
+ const files=await vision.FilesetResolver.forVisionTasks(local+'/wasm');
  instance=await vision.ImageSegmenter.createFromOptions(files,{
   baseOptions:{modelAssetPath:models[model],delegate:'CPU'},
   runningMode:'IMAGE',outputCategoryMask:true,outputConfidenceMasks:false

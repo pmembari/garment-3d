@@ -18,3 +18,6 @@ __pycache__/
 *.png
 *.webp
 pipeline_state.json
+
+# Downloaded, versioned mobile model assets
+mouher-dashboard/static/vendor/mediapipe-*/
