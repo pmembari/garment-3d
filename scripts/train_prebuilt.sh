@@ -36,6 +36,9 @@ image.sum().backward()
 torch.cuda.synchronize()
 print("PREBUILT CUDA READY", torch.__version__, torch.cuda.get_device_name(0))
 PY
+echo "[3/4] Checking Nerfstudio metric bridge import and CLI"
+"$P" -u -m mouher3d.metric_bridge --check
+"$P" -u -m mouher3d.metric_bridge splatfacto --help > /tmp/mouher-splatfacto-help.txt
 touch "$ENV/.mouher-ready-v1"
 if [ "${1:-}" = "--setup-only" ]; then
   echo "PREBUILT ENV READY (setup only; V2 training skipped)"

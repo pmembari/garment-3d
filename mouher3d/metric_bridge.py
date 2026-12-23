@@ -4,8 +4,18 @@ import math
 import time
 
 def main():
-    from nerfstudio.utils import writer
+    # Import the official training entrypoint first. base_config imports writer,
+    # whose LocalWriter is referenced by base_config during initialization.
     from nerfstudio.scripts.train import entrypoint
+    from nerfstudio.utils import writer
+    import sys
+    if sys.argv[1:] == ["--check"]:
+        assert callable(entrypoint)
+        assert callable(writer.write_out_storage)
+        assert hasattr(writer, "EVENT_STORAGE")
+        assert hasattr(writer, "LocalWriter")
+        print("MOUHER METRIC BRIDGE READY", flush=True)
+        return
     original = writer.write_out_storage
     latest = {}
     last = -float("inf")
