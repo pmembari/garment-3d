@@ -409,6 +409,18 @@ capture_tasks={}
 def capture_page():
     return render_template('capture.html',token=token)
 
+@app.post('/api/capture/subject-quality')
+def capture_subject_quality():
+    if request.content_length is None or request.content_length > 20*1024*1024:
+        return jsonify(error='Image request too large'),413
+    try:
+        from subject_quality import analyze
+        image=request.files['image'].read()
+        box=json.loads(request.form['box'])
+        return jsonify(analyze(image,box))
+    except Exception as e:
+        return jsonify(error=str(e)),400
+
 @app.post('/api/capture/files')
 def capture_files():
     try:
