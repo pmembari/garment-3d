@@ -1,5 +1,5 @@
-FROM nvidia/cuda:12.1.1-devel-ubuntu22.04
-ENV DEBIAN_FRONTEND=noninteractive UV_PYTHON_INSTALL_DIR=/content/mouher-python UV_PYTHON_PREFERENCE=only-managed TORCH_HOME=/content/mouher-torch-cache MOUHER_BUILD_ONLY=1 CUDA_HOME=/usr/local/cuda TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS=2 PYTHONUNBUFFERED=1
+FROM nvidia/cuda:12.1.1-devel-ubuntu22.04 AS builder
+ENV PIP_NO_CACHE_DIR=1 UV_NO_CACHE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 DEBIAN_FRONTEND=noninteractive UV_PYTHON_INSTALL_DIR=/content/mouher-python UV_PYTHON_PREFERENCE=only-managed TORCH_HOME=/content/mouher-torch-cache MOUHER_BUILD_ONLY=1 CUDA_HOME=/usr/local/cuda TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS=2 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip git curl ca-certificates build-essential libgl1 libglib2.0-0 ffmpeg zstd && ln -sf /usr/bin/python3 /usr/local/bin/python && python -m pip install uv && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY scripts/setup_v8.sh scripts/setup_v9.sh scripts/
@@ -7,3 +7,8 @@ RUN uv python install 3.10 && bash scripts/setup_v9.sh
 WORKDIR /content/mouher-lhmpp
 RUN /content/mouher-lhmpp-env/bin/python -m pip install 'huggingface_hub==0.23.2' modelscope
 RUN /content/mouher-lhmpp-env/bin/python -c 'from scripts.inference.to_gs_ply import prior_model_check; from core.utils.model_download_utils import AutoModelQuery; prior_model_check(); p=AutoModelQuery().query("LHMPP-700M-SMPLX-FREE"); from pathlib import Path; p=Path(p).resolve(); assert p.is_relative_to(Path("/content/mouher-lhmpp")); assert any(p.glob("*.safetensors")) or (p/"pytorch_model.bin").is_file(); Path("/content/mouher-model-path").write_text(str(p)); assert Path("pretrained_models/human_model_files").is_dir()'
+
+# Only runtime files are copied to the export stage. No compiler, apt or pip caches.
+FROM ubuntu:22.04 AS export
+RUN apt-get update && apt-get install -y --no-install-recommends zstd ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /content/ /content/

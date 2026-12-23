@@ -292,7 +292,7 @@ def clean_start():
 @app.get('/api/jobs')
 def job_list():
     return jsonify(jobs=jobs.snapshot())
-from runtime_registry import runtime_bundle, SETUP as RUNTIME_SETUP
+from runtime_registry import runtime_bundle, disk_preflight, SETUP as RUNTIME_SETUP
 runtime_build={'status':'Idle','log':''}
 
 def build_local_runtime():
@@ -316,13 +316,15 @@ def runtime_status():
         _,meta=runtime_bundle(False)
     except ValueError:
         meta=None
-    return jsonify(build=runtime_build,manifest=meta,docker=bool(shutil.which('docker')))
+    return jsonify(build=runtime_build,manifest=meta,docker=bool(shutil.which('docker')),disk=disk_preflight())
 
 @app.post('/api/runtimes/build')
 def runtime_build_start():
     with lock:
         if runtime_build['status']=='Running' or jobs.active or maintenance['status'] in ('Running','Restarting'):
             return jsonify(error='Another build, job or maintenance operation is active'),409
+        disk=disk_preflight()
+        if not disk['ready']:return jsonify(error=disk['reason']),400
         runtime_build.update(status='Running',log='')
         pool.submit(build_local_runtime)
     return jsonify(ok=True),202
