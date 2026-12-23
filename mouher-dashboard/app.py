@@ -444,14 +444,16 @@ def capture_subject_quality():
         box=json.loads(request.form['box'])
         if request.form.get('eco')!='1':
             if request.form.get('setup_preview')=='1':
-                q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')))
+                q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')),semantic_raw=request.files['semantic_mask'].read() if 'semantic_mask' in request.files else None,mobile_classes=json.loads(request.form.get('mobile_classes','null')),capture_target=request.form.get('capture_target'))
+                q.pop('sidecars',None)
                 mask=q.pop('mask')
                 return jsonify(report=q,mask=mask,attempt=None)
             return jsonify(analyze(image,box))
         import base64
         root=eco_path(request.form['session'])
         attempt=secrets.token_hex(16)
-        q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')))
+        q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')),semantic_raw=request.files['semantic_mask'].read() if 'semantic_mask' in request.files else None,mobile_classes=json.loads(request.form.get('mobile_classes','null')),capture_target=request.form.get('capture_target'))
+        sidecars=q.pop('sidecars',{})
         mask=base64.b64decode(q.pop('mask'))
         step=request.form.get('step','')
         if not re.fullmatch(r'(middle|upper|lower)_photo_[0-9]{3}',step):
@@ -466,6 +468,8 @@ def capture_subject_quality():
             folder.mkdir(parents=True,exist_ok=False)
             (folder/'original.jpg').write_bytes(image)
             (folder/'mask.png').write_bytes(mask)
+            for name,data in sidecars.items():
+                (folder/(name+'.png')).write_bytes(base64.b64decode(data))
             (folder/'quality.json').write_text(json.dumps(q))
         return jsonify(report=q,attempt=attempt if q['passed'] else None,mask=base64.b64encode(mask).decode('ascii'))
     except Exception as e:
@@ -504,6 +508,7 @@ def eco_accept():
                 old_path=root/(step+'.json')
                 old=json.loads(old_path.read_text()) if old_path.exists() else None
                 record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':True}
+                record['maskLayers']={name:step+'.'+name+'.png' for name in ('semantic','ignore','trimap','alpha') if (folder/(name+'.png')).is_file()}
                 # Stage a candidate using a temporary copy of metadata and hard links.
                 # Validate the two dependent views before touching the accepted files.
                 import tempfile
@@ -533,10 +538,12 @@ def eco_accept():
                 if old:
                     backup=root/'history'/step/attempt
                     backup.mkdir(parents=True,exist_ok=False)
-                    for name in (old['file'],old['mask'],step+'.json'):
+                    for name in (old['file'],old['mask'],step+'.json',*old.get('maskLayers',{}).values()):
                         shutil.copyfile(root/name,backup/name)
                 shutil.copyfile(folder/'original.jpg',root/record['file'])
                 shutil.copyfile(folder/'mask.png',root/record['mask'])
+                for name,dest in record['maskLayers'].items():
+                    shutil.copyfile(folder/(name+'.png'),root/dest)
                 for r in updates:
                     (root/(r['step']+'.json')).write_text(json.dumps(r))
                 shutil.rmtree(folder)

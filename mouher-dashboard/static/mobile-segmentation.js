@@ -59,6 +59,12 @@ async function segment(blob,model,box,padding){
   });
  }finally{bitmap.close();}
 }
+function semantic(result){
+ const c=document.createElement('canvas');c.width=result.cropWidth;c.height=result.cropHeight;
+ const ctx=c.getContext('2d'),im=ctx.createImageData(c.width,c.height);
+ for(let i=0;i<result.cropLabels.length;i++){const v=result.cropLabels[i];im.data.set([v,v,v,255],i*4);}
+ ctx.putImageData(im,0,0);return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Semantic mask encoding failed')),'image/png'));
+}
 function mask(result,selected){
  const c=document.createElement('canvas');c.width=result.cropWidth;c.height=result.cropHeight;
  const ctx=c.getContext('2d'),im=ctx.createImageData(c.width,c.height),keep=new Set(selected);
@@ -66,5 +72,5 @@ function mask(result,selected){
  ctx.putImageData(im,0,0);
  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Mask encoding failed')),'image/png'));
 }
-window.MouherMobileSegmentation={segment(blob,model,box,padding){const job=tail.then(()=>segment(blob,model,box,padding));tail=job.catch(()=>{});return job;},mask,names};
+window.MouherMobileSegmentation={segment(blob,model,box,padding){const job=tail.then(()=>segment(blob,model,box,padding));tail=job.catch(()=>{});return job;},mask,semantic,names};
 })();

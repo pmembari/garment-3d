@@ -24,7 +24,7 @@ def apply_regions(mask, regions):
         cv2.fillPoly(out,[pts],1 if region["operation"]=="include" else 0)
     return out
 
-def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None, mobile_mask=None, mobile_model=None, mobile_roi=None):
+def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None, mobile_mask=None, mobile_model=None, mobile_roi=None, semantic_raw=None, mobile_classes=None, capture_target=None):
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Invalid image")
@@ -72,6 +72,11 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
     full=cv2.resize(base,(w,h),interpolation=cv2.INTER_NEAREST)
     roi_edges=[]
     roi_pixels=None
+    semantic_full=None
+    accept_pixels=None
+    allowed_bottom=False
+    critical_full=None
+    sidecars={}
     if mobile_mask is not None:
         if mobile_model not in ('selfie','human') or manual or selected is not None:
             raise ValueError('Invalid mobile mask configuration')
@@ -91,10 +96,33 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
             roi_pixels=(l,t,r,b)
             full=np.zeros((h,w),np.uint8)
             full[t:b,l:r]=cv2.resize(supplied//255,(r-l,b-t),interpolation=cv2.INTER_NEAREST)
+            if semantic_raw is not None:
+                sem=cv2.imdecode(np.frombuffer(semantic_raw,np.uint8),cv2.IMREAD_GRAYSCALE)
+                max_class=5 if mobile_model=="human" else 1
+                if sem is None or sem.shape!=supplied.shape or sem.max()>max_class:
+                    raise ValueError("Invalid semantic labels")
+                if not isinstance(mobile_classes,list) or any(type(k) is not int or not 1<=k<=max_class for k in mobile_classes):
+                    raise ValueError("Invalid semantic selection")
+                if capture_target not in ("head","body","clothing","accessory","object"):
+                    raise ValueError("Invalid capture target")
+                expected=np.isin(sem,mobile_classes).astype(np.uint8)
+                if not np.array_equal(expected,supplied//255):
+                    raise ValueError("Semantic and binary masks disagree")
+                al,at,ar,ab=round(x*w),round(y*h),round((x+bw)*w),round((y+bh)*h)
+                if not (l<=al<ar<=r and t<=at<ab<=b):
+                    raise ValueError("Accept ROI must be inside processing ROI")
+                accept_pixels=(al,at,ar,ab)
+                semantic_full=np.full((h,w),255,np.uint8)
+                semantic_full[t:b,l:r]=cv2.resize(sem,(r-l,b-t),interpolation=cv2.INTER_NEAREST)
+                allowed_bottom=capture_target=="head" and mobile_model=="human"
+                critical_full=np.isin(semantic_full,[1,3]).astype(np.uint8) if allowed_bottom else full.copy()
             # Inspect the unedited model prediction so erasing clipped edges cannot silently pass.
             edge=max(1,round(min(supplied.shape)*.005))
             for name,band in (("left",supplied[:,:edge]),("right",supplied[:,-edge:]),("top",supplied[:edge,:]),("bottom",supplied[-edge:,:])):
-                if np.any(band):roi_edges.append(name)
+                if allowed_bottom:
+                    semantic_band={"left":sem[:,:edge],"right":sem[:,-edge:],"top":sem[:edge,:],"bottom":sem[-edge:,:]}[name]
+                    if np.isin(semantic_band,[1,3]).any():roi_edges.append(name)
+                elif np.any(band):roi_edges.append(name)
     if selected is not None:
         if not isinstance(selected,list) or any(type(k) is not int or not 0<=k<10 for k in selected):
             raise ValueError("Invalid color region selection")
@@ -102,14 +130,36 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
         full=np.isin(regions_for(image),selected).astype(np.uint8)
     full=apply_regions(full,regions or [])
     full=apply_strokes(full,strokes)
+    if accept_pixels is not None:
+        al,at,ar,ab=accept_pixels
+        context=full.copy()
+        valid=np.zeros((h,w),np.uint8);valid[at:ab,al:ar]=1
+        full*=valid
+        edge_x=max(1,round((ar-al)*.025));edge_y=max(1,round((ab-at)*.025))
+        for name,band in (("left",critical_full[at:ab,:al+edge_x]),("right",critical_full[at:ab,ar-edge_x:]),("top",critical_full[:at+edge_y,al:ar]),("bottom",critical_full[ab-edge_y:,al:ar])):
+            if np.any(band) and name not in roi_edges:roi_edges.append(name)
+        if not allowed_bottom:
+            for name,band in (("left",context[at:ab,:al+edge_x]),("right",context[at:ab,ar-edge_x:]),("top",context[:at+edge_y,al:ar]),("bottom",context[ab-edge_y:,al:ar])):
+                if np.any(band) and name not in roi_edges:roi_edges.append(name)
+        ignore=(1-valid)*255
+        trimap=np.where(valid==0,128,full*255).astype(np.uint8)
+        alpha=cv2.GaussianBlur(context*255,(5,5),0)*valid
+        sidecars={"semantic":semantic_full,"ignore":ignore,"trimap":trimap,"alpha":alpha}
     mask=cv2.resize(full,(sw,sh),interpolation=cv2.INTER_NEAREST)
     ys,xs=np.where(mask)
     area=float(mask.mean())
     margin=min(xs.min()/sw,ys.min()/sh,(sw-1-xs.max())/sw,(sh-1-ys.max())/sh) if len(xs) else 0
     # If the mask presses against the prompt boundary, completeness is uncertain.
     prompt_margin=min((xs.min()-x0)/sw,(ys.min()-y0)/sh,(x1-1-xs.max())/sw,(y1-1-ys.max())/sh) if len(xs) else 0
+    if accept_pixels is not None:
+        al,at,ar,ab=accept_pixels
+        area=float(full.sum()/((ar-al)*(ab-at)))
+        margin=min(xs.min()/sw,ys.min()/sh,(sw-1-xs.max())/sw) if allowed_bottom and len(xs) else margin
     gray=cv2.cvtColor(small,cv2.COLOR_BGR2GRAY)
     inside=cv2.erode(mask,np.ones((5,5),np.uint8)).astype(bool)
+    if allowed_bottom:
+        head=cv2.resize(critical_full*full,(sw,sh),interpolation=cv2.INTER_NEAREST)
+        inside=cv2.erode(head,np.ones((5,5),np.uint8)).astype(bool)
     pixels=gray[inside]
     sharp=float(cv2.Laplacian(gray,cv2.CV_32F)[inside].var()) if pixels.size else 0
     light=float(pixels.mean()) if pixels.size else 0
@@ -117,7 +167,7 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
     residual=np.abs(gray.astype(np.float32)-smooth)
     flat=inside & (np.abs(cv2.Sobel(gray,cv2.CV_32F,1,0))+np.abs(cv2.Sobel(gray,cv2.CV_32F,0,1))<25)
     noise=float(np.median(residual[flat])) if flat.sum()>=100 else None
-    checks=dict(subject=.02<=area<=.85, framing=margin>=.025 and (bool(regions or strokes or selected is not None or mobile_mask is not None) or prompt_margin>=.005),
+    checks=dict(subject=.02<=area<=.85, framing=(not roi_edges if accept_pixels is not None else margin>=.025) and (bool(regions or strokes or selected is not None or mobile_mask is not None) or prompt_margin>=.005),
                 lighting=bool(pixels.size and 45<=light<=215 and (pixels<20).mean()<.35 and (pixels>245).mean()<.35),
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
@@ -133,6 +183,8 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
                 light=light,sharpness=sharp,noise=noise,mobile_roi=mobile_roi,roi_edges=roi_edges,method=("browser_mediapipe_"+mobile_model) if mobile_mask is not None else "manual_multipolygon" if manual else "color_regions" if selected is not None else "grabcut_multipolygon",
                 regions=regions or [],manualBase=bool(manual),seed=seed,prompts=prompts,strokes=strokes,selected=selected,
                 mask=png(full))
+    if sidecars:
+        report.update(accept_roi=box,capture_target=capture_target,mobile_classes=mobile_classes,mask_schema='roi-v2',sidecars={k:png(v) for k,v in sidecars.items()})
     if not compact:
         rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA);rgba[:,:,3]=full
         report["foreground"]=png(rgba)
