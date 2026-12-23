@@ -1,1 +1,41 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Mouher Runtime Manager</title><link rel="stylesheet" href="/static/style.css"></head><body><aside><h1>Mouher</h1><nav><button onclick="location.href='/'">Dashboard</button></nav></aside><main><h1>Local Runtime Manager</h1><article><h2>V9 T4 · Linux x86-64 · SM 7.5</h2><p>Slim export image; compiler and build caches are excluded from the runtime. Two compatible Torch environments are retained. Upload a compressed portable bundle to Colab. No installation in the GPU job.</p><p id="manifest"></p><p id="disk"></p><button id="build">Build or reuse slim runtime</button><p id="status"></p><pre id="log" style="max-height:55vh;overflow:auto;white-space:pre-wrap"></pre><p>GPU compatibility is checked on activation, not during the local CPU build. Docker access and sufficient disk space are required. Model weights remain local until job upload.</p></article></main><script>const token={{token|tojson}};const $=id=>document.getElementById(id);async function refresh(){try{const r=await fetch('/api/runtimes');const d=await r.json();$('manifest').textContent=d.manifest?'Bundle built: '+(d.manifest.bytes/1073741824).toFixed(2)+' GiB · SHA256 '+d.manifest.sha256:'No built bundle';$('status').textContent=d.build.status+(!d.docker?' · Docker missing':'');$('log').textContent=d.build.log;$('disk').textContent='Bundle free: '+d.disk.bundle_free_gib+' GiB · Docker free: '+(d.disk.docker_free_gib??'unknown')+' GiB · '+d.disk.reason;$('build').disabled=(!d.manifest&&(!d.docker||!d.disk.ready))||d.build.status==='Running'}catch(e){$('status').textContent=e.message}}$('build').onclick=async()=>{if(!confirm('Reuse a verified runtime if dependencies are unchanged; otherwise build locally using Docker layer cache?'))return;$('build').disabled=true;try{const r=await fetch('/api/runtimes/build',{method:'POST',headers:{'X-Control-Token':token,'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error((await r.json()).error);await refresh()}catch(e){alert(e.message);await refresh()}};refresh();setInterval(refresh,10000)</script></body></html>
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mouher Local Docker Manager</title><link rel="stylesheet" href="/static/style.css"><style>
+main{min-width:0}article{margin:16px 0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.stat{background:#171c2d;border:1px solid #34364d;border-radius:12px;padding:16px}.stat strong{display:block;font-size:22px;margin-top:8px}.muted{color:#aab6cb}.good{color:#86efac}.warn{color:#fbbf24}.bad{color:#fda4af}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px;border-bottom:1px solid #34364d;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto}button:disabled{opacity:.45;cursor:not-allowed}progress{width:100%}.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center}h2{margin-top:0}
+</style></head><body><aside><h1>Mouher</h1><nav><button onclick="location.href='/'">Dashboard</button></nav></aside><main><h1>Local Docker Manager</h1><p class="muted">Live inventory from your Docker daemon · no cloud allocation</p><div class="toolbar"><button id="refresh">Refresh inventory</button><span id="daemon" role="status">Connecting…</span></div><div class="stats" id="stats"></div><article><h2>V9 runtime bundle</h2><p id="manifest"></p><p id="disk"></p><p id="blocker" class="warn"></p><button id="build" disabled>Build or reuse slim runtime</button><p id="status" role="status"></p><details open><summary>Build logs · saved locally</summary><pre id="log"></pre></details><p class="muted">Existing valid bundles bypass Docker build. GPU compatibility is checked on activation.</p></article><article><h2>Docker storage</h2><div class="scroll" id="usage"></div><p class="muted">Reclaimable does not mean safe to delete. Build cache speeds up subsequent builds.</p></article><article><h2>Images</h2><div class="scroll" id="images"></div></article><article><h2>Containers</h2><div class="scroll" id="containers"></div></article><article><h2>Volumes</h2><div class="scroll" id="volumes"></div></article><article><h2>BuildKit cache</h2><pre id="cache"></pre></article><p class="muted" id="updated"></p></main><script>
+const token={{token|tojson}},$=id=>document.getElementById(id);
+function table(id,rows,cols,error){
+ const root=$(id);root.replaceChildren();
+ if(!rows){root.textContent=error||'Unavailable';return}
+ if(!rows.length){root.textContent='No resources found';return}
+ const t=document.createElement('table'),head=t.createTHead().insertRow();
+ for(const [label] of cols){const c=document.createElement('th');c.textContent=label;head.append(c)}
+ const body=t.createTBody();for(const row of rows){const tr=body.insertRow();for(const [,key] of cols){const td=tr.insertCell();td.textContent=row[key]??'—'}}
+ root.append(t);
+}
+function stat(label,value){const d=document.createElement('div');d.className='stat';const l=document.createElement('span');l.className='muted';l.textContent=label;const v=document.createElement('strong');v.textContent=value;d.append(l,v);$('stats').append(d)}
+let loading=false;
+async function refresh(){
+ if(loading)return;loading=true;
+ try{
+ const r=await fetch('/api/runtimes');if(!r.ok)throw Error('Runtime status unavailable');const d=await r.json();
+ $('manifest').textContent=d.manifest?'Bundle ready · '+(d.manifest.bytes/1073741824).toFixed(2)+' GiB · SHA-256 '+d.manifest.sha256:'No completed bundle';
+ $('disk').textContent=d.disk.reason;
+ $('blocker').textContent=!d.disk.ready&&!d.manifest?'Build blocked: insufficient or unavailable Docker storage. Inspect inventory below.': '';
+ $('status').textContent=d.build.status+(d.build.message?' · '+d.build.message:'');
+ $('log').textContent=d.build.log||'No saved build output';
+ $('build').disabled=(!d.manifest&&(!d.docker||!d.disk.ready))||d.build.status==='Running';
+ const res=await fetch('/api/docker/inventory');if(!res.ok)throw Error('Docker inventory unavailable');const i=await res.json();
+ $('daemon').className=i.connected?'good':'bad';$('daemon').textContent=i.connected?'Connected · '+i.context+' · Docker '+i.version:'Disconnected · '+(i.errors.daemon||'Unknown error');
+ $('stats').replaceChildren();stat('Docker free',d.disk.docker_free_gib==null?'Unknown':d.disk.docker_free_gib+' GiB');stat('Bundle free',d.disk.bundle_free_gib+' GiB');stat('Image entries',i.images?.length??'—');stat('Containers',i.containers?.length??'—');stat('Volumes',i.volumes?.length??'—');stat('Storage driver',i.driver??'—');
+ table('usage',i.usage,[['Type','Type'],['Total','TotalCount'],['Active','Active'],['Size','Size'],['Reclaimable','Reclaimable']],i.errors.usage);
+ table('images',i.images,[['Repository','Repository'],['Tag','Tag'],['ID','ID'],['Size','Size'],['Created','CreatedSince']],i.errors.images);
+ table('containers',i.containers,[['Name','Names'],['Image','Image'],['State','State'],['Status','Status'],['ID','ID']],i.errors.containers);
+ table('volumes',i.volumes,[['Name','Name'],['Driver','Driver'],['Scope','Scope']],i.errors.volumes);
+ $('cache').textContent=i.cache||i.errors.cache||'Unavailable';
+ $('updated').textContent='Docker root: '+(i.root??'Unknown')+' · '+(i.endpoint??'')+' · Last checked '+new Date(i.checked_at*1000).toLocaleTimeString();
+ }catch(e){$('daemon').textContent=e.message}finally{loading=false}
+}
+$('refresh').onclick=refresh;
+$('build').onclick=async()=>{if(!confirm('Reuse a verified runtime or build using existing Docker layers?'))return;$('build').disabled=true;try{const r=await fetch('/api/runtimes/build',{method:'POST',headers:{'X-Control-Token':token,'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error((await r.json()).error);await refresh()}catch(e){$('status').textContent=e.message;await refresh()}};
+refresh();setInterval(refresh,10000);
+</script></body></html>

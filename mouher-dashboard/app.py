@@ -155,7 +155,7 @@ def maintenance_start():
     action=(request.get_json() or {}).get('action')
     if action not in ('repair','update'):abort(400)
     with lock:
-        if maintenance['status'] in ('Running','Restarting') or busy or jobs.active:
+        if maintenance['status'] in ('Running','Restarting') or busy or jobs.active or runtime_build['status']=='Running':
             return jsonify(error='Wait for active jobs and account checks to finish.'),409
         maintenance.update(status='Running',message='Working…')
         pool.submit(maintenance_task,action)
@@ -293,18 +293,44 @@ def clean_start():
 def job_list():
     return jsonify(jobs=jobs.snapshot())
 from runtime_registry import runtime_bundle, disk_preflight, SETUP as RUNTIME_SETUP
-runtime_build={'status':'Idle','log':''}
+RUNTIME_LOG=BASE/'logs/runtime-build.log'
+RUNTIME_STATE=BASE/'logs/runtime-build.json'
+def load_runtime_build():
+    try:
+        saved=json.loads(RUNTIME_STATE.read_text())
+        if saved.get('status')=='Running':saved.update(status='Interrupted',message='Dashboard restarted; Docker may still be active. Check daemon before retrying.')
+        saved['log']=RUNTIME_LOG.read_text(errors='replace')[-100000:] if RUNTIME_LOG.exists() else ''
+        return saved
+    except (OSError,ValueError):return {'status':'Idle','log':''}
+runtime_build=load_runtime_build()
+def persist_runtime_build():
+    RUNTIME_STATE.parent.mkdir(parents=True,exist_ok=True)
+    tmp=RUNTIME_STATE.with_suffix('.tmp')
+    tmp.write_text(json.dumps({k:v for k,v in runtime_build.items() if k!='log'}))
+    tmp.replace(RUNTIME_STATE)
+
 
 def build_local_runtime():
     try:
-        with subprocess.Popen(['bash',str(ROOT/'scripts/build_runtime.sh')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',stdin=subprocess.DEVNULL) as proc:
+        RUNTIME_LOG.parent.mkdir(parents=True,exist_ok=True)
+        with RUNTIME_LOG.open('w') as logfile, subprocess.Popen(['bash',str(ROOT/'scripts/build_runtime.sh')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',stdin=subprocess.DEVNULL) as proc:
             for line in proc.stdout:
+                logfile.write(line); logfile.flush()
                 runtime_build['log']=(runtime_build['log']+line)[-100000:]
             if proc.wait():raise RuntimeError('Local build failed; see log')
         runtime_bundle()
         runtime_build['status']='Completed'
     except Exception as e:
         runtime_build.update(status='Failed',log=runtime_build['log']+'\n'+str(e))
+        with RUNTIME_LOG.open('a') as logfile:logfile.write('\n'+str(e))
+    finally:
+        runtime_build['finished_at']=time.time()
+        persist_runtime_build()
+
+@app.get('/api/docker/inventory')
+def docker_inventory():
+    from docker_inventory import inventory
+    return jsonify(inventory())
 
 @app.get('/runtimes')
 def runtimes_page():
@@ -327,7 +353,8 @@ def runtime_build_start():
         if not disk['ready']:
             try:runtime_bundle(False)
             except ValueError:return jsonify(error=disk['reason']),400
-        runtime_build.update(status='Running',log='')
+        runtime_build.update(status='Running',log='',started_at=time.time(),message='')
+        persist_runtime_build()
         pool.submit(build_local_runtime)
     return jsonify(ok=True),202
 
