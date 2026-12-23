@@ -661,6 +661,9 @@ def worker():
             next_refresh=time.time()+2700
             for p in profiles():
                 if states.get(p+':colab',{}).get('status')=='Verified':submit(p,'colab',True)
+from studio import register as register_studio
+register_studio(app, token)
+
 if __name__=='__main__':
     os.umask(0o077)
     threading.Thread(target=worker,daemon=True).start()
