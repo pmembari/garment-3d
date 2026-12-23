@@ -5,8 +5,8 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head><body><aside><h1>◇ Mouher</h1><nav><button onclick="location.href='/'">← Dashboard</button><button class="active">◇ 3D Viewer</button></nav></aside>
 <main><h1>Gaussian Splat Viewer</h1><p>Inspect existing static Gaussian models without training again. Models stay on this computer; the renderer is loaded from a public CDN.</p>
-<div id="controls"><select id="models" aria-label="Saved model"><option value="">Choose a saved model</option></select><button id="open" disabled>View model</button><button id="refresh">Refresh</button><label>Open local PLY <input id="file" type="file" accept=".ply"></label><button id="reset" disabled>Reset view</button><button id="full">Fullscreen</button><a id="download" hidden>Download PLY</a><a href="https://superspl.at/editor" target="_blank" rel="noopener noreferrer">Open SuperSplat editor</a></div>
-<article style="margin:12px 0"><h2>Clean Human Gaussian · Local CPU</h2><p>Select an original Human Gaussian PLY above. No retraining. A separate cleaned model will be saved.</p><div id="clean-controls" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><label>Mask consistency <input id="ratio" type="number" min=".1" max="1" step=".05" value=".6"></label><label>Minimum views <input id="minviews" type="number" min="1" max="100" value="5"></label><label>Scale quantile <input id="quantile" type="number" min=".9" max="1" step=".005" value=".99"></label><label>Max anisotropy (0 = off) <input id="anis" type="number" min="0" max="1000" value="30"></label><label>Cluster radius (0 = off) <input id="cluster" type="number" min="0" max="20" step=".5" value="4"></label><button id="balanced">Balanced</button><button id="strong">Strong</button><button id="clean">Clean selected model</button></div><p id="cleanstatus" role="status">Experimental foreground filter; review original and cleaned model.</p></article><p id="status" role="status">Choose a saved model or local Gaussian PLY.</p><div id="viewport"></div><p>Drag to orbit · scroll to zoom · right-drag to pan. Static 3D only; no motion timeline.</p>
+<div id="controls"><select id="models" aria-label="Saved model"><option value="">Choose a saved model</option></select><button id="open" disabled>View model</button><button id="refresh">Refresh</button><label>Open local PLY <input id="file" type="file" accept=".ply"></label><button id="reset" disabled>Fit / reset view</button><label>Up axis <select id="axis"><option value="auto">Auto (PLY metadata)</option><option value="z">Z+</option><option value="-z">Z−</option><option value="y">Y+</option><option value="-y">Y−</option><option value="x">X+</option><option value="-x">X−</option></select></label><button id="full">Fullscreen</button><a id="download" hidden>Download PLY</a><a href="https://superspl.at/editor" target="_blank" rel="noopener noreferrer">Open SuperSplat editor</a></div>
+<article style="margin:12px 0"><h2>Clean Human Gaussian · Local CPU</h2><p>Select an original Human Gaussian PLY above. No retraining. A separate cleaned model will be saved.</p><div id="clean-controls" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><label>Mask consistency <input id="ratio" type="number" min=".1" max="1" step=".05" value=".6"></label><label>Minimum views <input id="minviews" type="number" min="1" max="100" value="5"></label><label>Scale quantile <input id="quantile" type="number" min=".9" max="1" step=".005" value=".99"></label><label>Max anisotropy (0 = off) <input id="anis" type="number" min="0" max="1000" value="30"></label><label>Cluster radius (0 = off) <input id="cluster" type="number" min="0" max="20" step=".5" value="4"></label><button id="balanced">Balanced</button><button id="strong">Strong</button><button id="clean">Clean selected model</button></div><p id="cleanstatus" role="status">Experimental foreground filter; review original and cleaned model.</p></article><p id="status" role="status">Choose a saved model or local Gaussian PLY.</p><div id="viewport"></div><p>Drag to orbit · scroll to zoom · right-drag to pan. Static 3D only. Dynamic reconstruction requires a separate time-dependent training pipeline.</p>
 <script type="module">
 const $=id=>document.getElementById(id);
 let viewer=null, source=null, busy=false, entries=[], objectUrl=null;
@@ -22,7 +22,15 @@ async function load(url){
   if(viewer){await viewer.dispose();viewer=null;}
   $('viewport').replaceChildren();
   const G=await import('https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js');
-  viewer=new G.Viewer({rootElement:$('viewport'),cameraUp:[0,-1,0],initialCameraPosition:[0,0,-5],initialCameraLookAt:[0,0,0],sharedMemoryForWorkers:false,gpuAcceleratedSort:false});
+  let center=[0,0,0],radius=1.5,up=[0,-1,0],framed=false;
+  if(url.startsWith('/api/models/')){
+   const response=await fetch(url+'/frame');
+   if(response.ok){const framing=await response.json();center=framing.center;radius=framing.radius;up=framing.up;framed=true;}
+  }
+  const axes={z:[0,0,1],'-z':[0,0,-1],y:[0,1,0],'-y':[0,-1,0],x:[1,0,0],'-x':[-1,0,0]};
+  up=axes[$('axis').value]||up;
+  const position=framed?[center[0]+(up[0]?0:radius*3),center[1]+(up[0]?radius*3:0),center[2]]:[0,0,-5];
+  viewer=new G.Viewer({rootElement:$('viewport'),cameraUp:up,initialCameraPosition:position,initialCameraLookAt:center,sharedMemoryForWorkers:false,gpuAcceleratedSort:false});
   await viewer.addSplatScene(url,{format:G.SceneFormat.Ply,showLoadingUI:true});
   viewer.start();source=url;$('reset').disabled=false;status('Model loaded. Orbit and zoom to inspect. If the model is off-center, pan or use SuperSplat.');
  }catch(e){status('Unable to render: '+e.message+' — check WebGL, internet access and Gaussian PLY format. SuperSplat is available as a fallback.');}
@@ -33,6 +41,7 @@ $('open').onclick=()=>{const m=entries[Number($('models').value)];if(!m)return;c
 $('file').onchange=()=>{const file=$('file').files[0];if(!file)return;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(file);$('download').hidden=true;load(objectUrl);};
 $('reset').onclick=()=>{if(source)load(source);};
 $('refresh').onclick=refresh;
+$('axis').onchange=()=>{if(source&&!busy)load(source);};
 function preset(values){['ratio','minviews','quantile','anis','cluster'].forEach((id,i)=>$(id).value=values[i]);}
 $('balanced').onclick=()=>preset([.75,10,.98,30,4]);
 $('strong').onclick=()=>preset([.85,15,.96,15,3]);

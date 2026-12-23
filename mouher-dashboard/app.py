@@ -207,6 +207,24 @@ def model_artifacts():
 def models():
     return jsonify(models=[dict(job=j['id'], name=p.name, relative=str(p.relative_to(Path(j['output_directory']).resolve())), index=i, bytes=n) for j,i,p,n in model_artifacts()])
 
+@app.get('/api/models/<job_id>/<int:index>/frame')
+def model_frame(job_id,index):
+    import numpy as np
+    from plyfile import PlyData
+    for job,i,path,size in model_artifacts():
+        if job['id']==job_id and i==index:
+            if size>512*1024*1024:return jsonify(error='Model exceeds framing size limit'),400
+            try:
+                data=PlyData.read(path)
+                v=data['vertex'].data
+                xyz=np.column_stack([v[k] for k in ('x','y','z')])
+                xyz=xyz[np.isfinite(xyz).all(axis=1)]
+                if not len(xyz):raise ValueError('No valid points')
+                lo,hi=np.quantile(xyz,[.02,.98],axis=0)
+                return jsonify(center=((lo+hi)/2).tolist(),radius=float(max(np.linalg.norm(hi-lo)/2,.001)),up=[0,0,1] if any('Vertical Axis: z' in c for c in data.comments) else [0,-1,0])
+            except Exception as e:return jsonify(error=str(e)),400
+    abort(404)
+
 @app.get('/api/models/<job_id>/<int:index>')
 def model_file(job_id, index):
     from flask import send_file
