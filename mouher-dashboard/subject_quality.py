@@ -43,6 +43,7 @@ def analyze(raw, box, compact=False):
                 lighting=bool(pixels.size and 45<=light<=215 and (pixels<20).mean()<.35 and (pixels>245).mean()<.35),
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
+    checks={k:bool(v) for k,v in checks.items()}
     full=cv2.resize(mask*255,(w,h),interpolation=cv2.INTER_NEAREST)
     def png(a):
         ok,b=cv2.imencode(".png",a)
