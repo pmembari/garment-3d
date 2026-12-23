@@ -79,3 +79,51 @@
 #studioAccept{font-weight:700;min-width:145px}
 @media(max-width:850px){.annotation-workspace{grid-template-columns:80px minmax(0,1fr) 220px}.annotation-steps{display:none}.annotation-header strong{font-size:14px}}
 @media(max-width:600px){.annotation-shell.annotation-expanded,.annotation-shell:fullscreen{overflow:auto}.annotation-workspace{display:flex;flex-direction:column;overflow:visible;flex:none}.annotation-stage{order:0;min-height:230px;max-height:50dvh!important}.annotation-tools{order:1;display:flex!important;gap:6px;overflow:auto;flex:none}.annotation-tools details{min-width:95px}.annotation-tools button{min-height:40px}.annotation-inspector{order:2;overflow:visible}.annotation-footer{position:sticky;bottom:0;z-index:5}.annotation-quality-bar{gap:5px}.annotation-header small{font-size:10px}.annotation-views{gap:4px}.annotation-views button{font-size:11px}.annotation-footer button{min-height:40px}}
+
+/* Viewport-driven annotation surface and compact workspace */
+#annotationShell{--inspector-width:280px;--tools-width:96px;font-size:13px}
+#annotationShell.annotation-expanded,#annotationShell:fullscreen{inset:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;overflow:hidden;padding:0;box-sizing:border-box}
+#annotationShell .annotation-header,#annotationShell .annotation-views,#annotationShell .annotation-footer,#annotationShell .annotation-quality-bar{padding:6px 10px;gap:6px;margin:0;min-height:0}
+#annotationShell .annotation-header strong{font-size:15px}
+#annotationShell .annotation-steps span{padding:4px 8px}
+#annotationShell button{padding:5px 8px;min-height:30px;font-size:12px;margin:0}
+#annotationShell label{margin:0;font-size:12px}
+#annotationShell .annotation-workspace{display:grid;grid-template-columns:var(--tools-width) minmax(0,1fr) var(--inspector-width);grid-template-rows:minmax(0,1fr);flex:1 1 0;min-height:0;min-width:0;gap:5px;padding:5px;align-items:stretch}
+#annotationShell .annotation-tools,#annotationShell .annotation-inspector{margin:0;align-self:stretch;min-height:0;max-height:none;min-width:0;padding:5px;overflow:auto;overscroll-behavior:contain}
+#annotationShell .annotation-tools summary{padding:6px 3px}
+#annotationShell .annotation-tools button{font-size:11px;padding:4px;min-height:28px}
+#annotationShell .annotation-stage{display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;height:100%;width:100%;padding:0;margin:0;overflow:hidden;position:relative;max-height:none!important}
+#annotationShell .annotation-stage.annotation-zoomed{overflow:auto;justify-content:flex-start;align-items:flex-start}
+#annotationShell .annotation-surface{flex:none;position:relative;max-width:none!important;margin:auto;overflow:hidden}
+#annotationShell .annotation-surface #studioPhoto{width:100%!important;height:100%!important;max-height:none!important;max-width:none!important;object-fit:fill;margin:0}
+#annotationShell .annotation-surface #studioPhoto[hidden]{display:none!important}
+#annotationShell .annotation-surface canvas,#annotationShell .annotation-surface #studioPolygonEditor{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;max-width:none;max-height:none}
+#annotationShell #studioPolygonOverlay{display:block;width:100%;height:100%;touch-action:none}
+#annotationShell.hide-tools .annotation-tools,#annotationShell.hide-inspector .annotation-inspector{display:none!important}
+#annotationShell.hide-tools .annotation-workspace{grid-template-columns:minmax(0,1fr) var(--inspector-width)}
+#annotationShell.hide-inspector .annotation-workspace{grid-template-columns:var(--tools-width) minmax(0,1fr)}
+#annotationShell.hide-tools.hide-inspector .annotation-workspace{grid-template-columns:minmax(0,1fr)}
+#annotationShell .annotation-panel{padding:6px;margin:0 0 6px}
+#annotationShell .annotation-panel summary{padding:4px 0}
+#annotationShell .annotation-panel label{margin:5px 0}
+#annotationShell .annotation-panel select,#annotationShell .annotation-panel input[type=number]{padding:5px;font-size:12px;min-height:30px}
+#annotationShell .annotation-region-note{font-size:10px;margin:4px 0;line-height:1.35}
+#annotationShell #annotationQABadges[hidden]{display:none!important}
+#annotationShell #annotationQABadges{flex-basis:100%}
+#annotationShell .annotation-quality-bar p{font-size:12px}
+#annotationShell .annotation-quality-bar label{margin-left:auto}
+#annotationShell #annotationFilmstrip{flex:0 1 auto}
+#annotationShell #annotationLiveStatus{flex:1 1 100%;max-height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#annotationShell #studioPolygonCount{display:none}
+#annotationShell #studioAccept{min-width:120px}
+@media(max-width:850px){#annotationShell{--tools-width:78px;--inspector-width:220px}#annotationShell .annotation-header strong{font-size:13px}#annotationShell .annotation-steps{display:none}}
+@media(max-width:600px){#annotationShell .annotation-workspace,#annotationShell.hide-tools .annotation-workspace,#annotationShell.hide-inspector .annotation-workspace,#annotationShell.hide-tools.hide-inspector .annotation-workspace{display:flex;flex-direction:column;overflow:hidden;flex:1 1 0}
+#annotationShell .annotation-stage{order:0;flex:1 1 0;min-height:0;max-height:none!important}
+#annotationShell .annotation-tools{order:1;display:flex!important;max-height:88px;overflow:auto;gap:4px;flex:none}
+#annotationShell .annotation-tools details{min-width:84px}
+#annotationShell .annotation-inspector{order:2;max-height:22dvh;overflow:auto;flex:none}
+#annotationShell .annotation-footer{position:static}
+#annotationShell .annotation-footer button{font-size:11px;min-height:32px}
+#annotationShell .annotation-quality-bar label{margin-left:0}
+#annotationShell .annotation-header small#annotationDimensions{display:none}
+}
