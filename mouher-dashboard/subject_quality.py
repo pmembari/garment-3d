@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import base64
 
-def analyze(raw, box):
+def analyze(raw, box, compact=False):
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Invalid image")
@@ -44,11 +44,14 @@ def analyze(raw, box):
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
     full=cv2.resize(mask*255,(w,h),interpolation=cv2.INTER_NEAREST)
-    rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA);rgba[:,:,3]=full
     def png(a):
         ok,b=cv2.imencode(".png",a)
         if not ok: raise ValueError("PNG encoding failed")
         return base64.b64encode(b).decode("ascii")
-    return dict(passed=all(checks.values()),checks=checks,area=area,margin=float(margin),
+    report=dict(passed=all(checks.values()),checks=checks,area=area,margin=float(margin),
                 light=light,sharpness=sharp,noise=noise,method="grabcut_box_experimental",
-                mask=png(full),foreground=png(rgba))
+                mask=png(full))
+    if not compact:
+        rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA);rgba[:,:,3]=full
+        report["foreground"]=png(rgba)
+    return report
