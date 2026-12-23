@@ -430,7 +430,7 @@ def capture_subject_quality():
         import base64
         root=eco_path(request.form['session'])
         attempt=secrets.token_hex(16)
-        q=analyze(image,box,compact=True)
+        q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')))
         mask=base64.b64decode(q.pop('mask'))
         step=request.form.get('step','')
         if not re.fullmatch(r'(middle|upper|lower)_photo_[0-9]{3}',step):
