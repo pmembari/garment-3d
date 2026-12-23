@@ -59,7 +59,9 @@ function drawPolygons(){svg.replaceChildren();const ns='http://www.w3.org/2000/s
  if(seed)make('circle',{cx:seed[0]*1000,cy:seed[1]*1000,r:10,fill:'#fbbf24'});
  $('studioPolygonCount').textContent=regions.length+' regions · '+draft.length+' unfinished points'+(manualBase?' · manual mask':' · automatic base');
 }
-svg.addEventListener('pointerdown',e=>{if(busy||!editBlob)return;const r=svg.getBoundingClientRect();const p=[Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))];checkpoint();if(mode==='smart'){seed=p;manualBase=false;}else{if(draft.length>=256)return;draft.push(p);}invalidate();});
+svg.addEventListener('pointerdown',e=>{if(busy||!editBlob)return;const r=svg.getBoundingClientRect();const p=[Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))];checkpoint();if(mode==='smart'){seed=p;manualBase=false;}else{if(draft.length>=3&&Math.hypot((p[0]-draft[0][0])*r.width,(p[1]-draft[0][1])*r.height)<=14&&regions.length<64){regions.push({operation:mode,points:draft});draft=[];}else{if(draft.length>=256)return;draft.push(p);}}invalidate();});
+svg.addEventListener('dblclick',e=>{e.preventDefault();if(!busy&&editBlob&&mode!=='smart'&&draft.length>=3)$('studioPolygonClose').click();});
+window.addEventListener('keydown',e=>{if(busy||!editBlob||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName))return;if(e.key==='Enter'&&draft.length>=3){e.preventDefault();$('studioPolygonClose').click();}else if(e.key==='Escape'&&draft.length){checkpoint();draft=[];invalidate();}});
 $('studioPolygonMode').onchange=e=>{if(draft.length){e.target.value=mode;status('Finish or undo the current polygon first.');return;}mode=e.target.value;};
 $('studioPolygonClose').onclick=()=>{if(busy||draft.length<3||regions.length>=64)return;checkpoint();regions.push({operation:mode,points:draft});draft=[];invalidate();};
 $('studioPolygonUndo').onclick=()=>{if(!busy&&undo.length){redo.push(snapshot());restore(undo.pop());}};
@@ -71,7 +73,7 @@ $('studioPolygonAnalyze').onclick=async()=>{if(busy||!editBlob)return;busy=true;
 let reviewGeneration=0;
 function showQA(q,zoom=null,passed=null,saved=false){
  const panel=$('studioQualityList');panel.replaceChildren();
- $('studioAutoStatus').textContent=!q?'No photo analyzed yet':saved?'Saved · manually accepted':passed?'Automatic QA passed — manual approval required':'Automatic QA failed — recapture';
+ $('studioAutoStatus').textContent=!q?'No photo analyzed yet':saved?'Saved · manually accepted':passed?'Automatic QA passed — manual approval required':'Automatic QA failed — refine mask or recapture';
  if(!q)return;
  const k=q.checks||{},g=q.geometry||{},refs=g.references||[];
  const entries=[['Subject detected',k.subject],['Framing / mask margins',k.framing],['Lighting',k.lighting],['Sharpness',k.sharpness],['Noise',k.noise],['Resolution',k.resolution],['Previous view geometry',refs.at(-1)?.passed],['Two views back',refs.length===2?refs[0].passed:null],['Three-view tracks',g.three_view_tracks==null?null:g.three_view_tracks>=6],['Duplicate check',g.duplicate_suspected==null?null:!g.duplicate_suspected],['Reported zoom',zoom==null?null:Math.abs(zoom-1)<.05],['Correct angle / subject identity',null]];
