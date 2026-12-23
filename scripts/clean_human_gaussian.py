@@ -47,7 +47,23 @@ def project(points,R,t,cam):
     ids=np.flatnonzero(valid)
     return ids,u[ids].astype(int),v[ids].astype(int)
 
-def clean(ply,product,output,ratio=.6,min_views=5,scale_quantile=.99,log=print):
+def spatial_component(points,multiplier):
+    from scipy.spatial import cKDTree
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    tree=cKDTree(points)
+    d,idx=tree.query(points,k=min(9,len(points)),workers=1)
+    spacing=float(np.median(d[:,-1]))
+    if not np.isfinite(spacing) or spacing<=0:
+        raise ValueError("Degenerate point spacing")
+    rows=np.repeat(np.arange(len(points)),idx.shape[1])
+    cols=idx.ravel()
+    valid=(d.ravel()<=spacing*multiplier)&(rows!=cols)
+    graph=coo_matrix((np.ones(int(valid.sum()),dtype=np.uint8),(rows[valid],cols[valid])),shape=(len(points),len(points))).tocsr()
+    count,labels=connected_components(graph,directed=False)
+    return labels==np.bincount(labels).argmax(),count,spacing*multiplier
+
+def clean(ply,product,output,ratio=.6,min_views=5,scale_quantile=.99,log=print,*,anisotropy=0,cluster=0):
     if not .1<=ratio<=1 or not 1<=min_views<=100 or not .9<=scale_quantile<=1:
         raise ValueError("Invalid filtering thresholds")
     ply,product,output=map(Path,(ply,product,output))
@@ -93,12 +109,31 @@ def clean(ply,product,output,ratio=.6,min_views=5,scale_quantile=.99,log=print):
     distance=np.linalg.norm(xyz-center,axis=1)
     radius=float(np.quantile(distance[keep],.995))
     keep &= distance<=radius
+    anis_removed=cluster_removed=0
+    components=graph_radius=None
+    if anisotropy:
+        if not 2<=anisotropy<=1000:raise ValueError("Anisotropy must be 0 or 2..1000")
+        before=int(keep.sum())
+        smallest=np.minimum.reduce([v["scale_"+str(i)] for i in range(3)])
+        keep &= np.isfinite(smallest)&((sizes-smallest)<=np.log(anisotropy))
+        anis_removed=before-int(keep.sum())
+        log(f"ANISOTROPY removed={anis_removed}")
+    if cluster:
+        if not 1<=cluster<=20:raise ValueError("Cluster must be 0 or 1..20")
+        ids=np.flatnonzero(keep)
+        if len(ids)<100:raise RuntimeError("Too few splats before clustering")
+        component,components,graph_radius=spatial_component(xyz[ids],cluster)
+        if component.mean()<.35:raise RuntimeError("Largest component below 35%; increase radius or disable clustering")
+        keep[ids[~component]]=False
+        cluster_removed=int((~component).sum())
+        log(f"CLUSTER components={components} removed={cluster_removed}")
     count=int(keep.sum())
     if count<max(100,int(n*.01)):raise RuntimeError("Too few remaining splats")
     output.parent.mkdir(parents=True,exist_ok=True)
     with output.open("xb") as stream:
         PlyData([PlyElement.describe(v[keep],"vertex")],text=False,byte_order="<",comments=data.comments).write(stream)
     report=dict(input_vertices=n,mask_consistent=foreground,output_vertices=count,removed=n-count,ratio=ratio,min_views=min_views,scale_quantile=scale_quantile,cameras=len(views),method="center projection, no occlusion test")
+    report.update(anisotropy=anisotropy,anisotropy_removed=anis_removed,cluster_multiplier=cluster,cluster_removed=cluster_removed,components=components,graph_radius=graph_radius)
     log(json.dumps(report))
     return report
 
@@ -110,5 +145,7 @@ if __name__=="__main__":
     p.add_argument("--ratio",type=float,default=.6)
     p.add_argument("--min-views",type=int,default=5)
     p.add_argument("--scale-quantile",type=float,default=.99)
+    p.add_argument("--anisotropy",type=float,default=0)
+    p.add_argument("--cluster",type=float,default=0)
     args=p.parse_args()
-    clean(args.ply,args.product,args.output,args.ratio,args.min_views,args.scale_quantile)
+    clean(args.ply,args.product,args.output,args.ratio,args.min_views,args.scale_quantile,anisotropy=args.anisotropy,cluster=args.cluster)

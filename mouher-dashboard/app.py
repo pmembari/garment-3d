@@ -222,7 +222,7 @@ def model_file(job_id, index):
 clean_state={'status':'Idle','message':''}
 clean_lock=threading.Lock()
 
-def clean_worker(job, path, ratio, min_views, quantile):
+def clean_worker(job, path, ratio, min_views, quantile, anisotropy, cluster):
     import uuid
     import hashlib
     try:
@@ -235,7 +235,7 @@ def clean_worker(job, path, ratio, min_views, quantile):
         out=product/'cleaned'/uuid.uuid4().hex/'splat_clean.ply'
         def progress(msg):
             with clean_lock: clean_state['message']=msg
-        report=clean(path,product,out,ratio,min_views,quantile,progress)
+        report=clean(path,product,out,ratio,min_views,quantile,progress,anisotropy=anisotropy,cluster=cluster)
         (out.parent/'report.json').write_text(json.dumps(report,indent=2))
         with out.open('rb') as stream:
             digest=hashlib.file_digest(stream,'sha256').hexdigest()
@@ -256,7 +256,8 @@ def clean_start():
     d=request.get_json() or {}
     try:
         ratio=float(d.get('ratio',.6)); minimum=int(d.get('min_views',5)); quantile=float(d.get('scale_quantile',.99))
-        if not .1<=ratio<=1 or not 1<=minimum<=100 or not .9<=quantile<=1:raise ValueError()
+        anisotropy=float(d.get('anisotropy',0)); cluster=float(d.get('cluster',0))
+        if not .1<=ratio<=1 or not 1<=minimum<=100 or not .9<=quantile<=1 or not (anisotropy==0 or 2<=anisotropy<=1000) or not (cluster==0 or 1<=cluster<=20):raise ValueError()
     except (ValueError,TypeError):return jsonify(error='Invalid thresholds'),400
     for job,i,path,size in model_artifacts():
         if job['id']==d.get('job') and i==d.get('index') and job['status']=='Completed':
@@ -266,7 +267,7 @@ def clean_start():
                     return jsonify(error='Select an original Human Gaussian model'),400
                 clean_state.clear()
                 clean_state.update(status='Running',message='Preparing CPU filter')
-                pool.submit(clean_worker,job,path,ratio,minimum,quantile)
+                pool.submit(clean_worker,job,path,ratio,minimum,quantile,anisotropy,cluster)
             return jsonify(ok=True),202
     return jsonify(error='Model not found'),404
 
