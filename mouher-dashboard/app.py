@@ -182,7 +182,7 @@ def directories():
 
 @app.get('/viewer')
 def viewer():
-    return render_template('viewer.html')
+    return render_template('viewer.html',token=token)
 
 def model_artifacts():
     for job in jobs.snapshot():
@@ -217,6 +217,58 @@ def model_file(job_id, index):
             response.headers['Cache-Control'] = 'no-store'
             return response
     abort(404)
+
+# Separate local CPU task; no remote account or GPU allocation.
+clean_state={'status':'Idle','message':''}
+clean_lock=threading.Lock()
+
+def clean_worker(job, path, ratio, min_views, quantile):
+    import uuid
+    import hashlib
+    try:
+        sys.path.insert(0,str(ROOT/'scripts'))
+        from clean_human_gaussian import clean
+        root=Path(job['output_directory']).resolve()
+        product=root/'human_gaussian'
+        if not path.is_relative_to(product/'09_web_export'):
+            raise ValueError('Choose an original Human Gaussian export')
+        out=product/'cleaned'/uuid.uuid4().hex/'splat_clean.ply'
+        def progress(msg):
+            with clean_lock: clean_state['message']=msg
+        report=clean(path,product,out,ratio,min_views,quantile,progress)
+        (out.parent/'report.json').write_text(json.dumps(report,indent=2))
+        with out.open('rb') as stream:
+            digest=hashlib.file_digest(stream,'sha256').hexdigest()
+        # Persist new artifact alongside original, never overwrite original.
+        current=next(j for j in jobs.snapshot() if j['id']==job['id'])
+        artifacts=current['artifacts']+[dict(path=str(out),bytes=out.stat().st_size,sha256=digest)]
+        jobs.update(job['id'],artifacts=artifacts)
+        with clean_lock: clean_state.update(status='Completed',message=json.dumps(report),report=report)
+    except Exception as e:
+        with clean_lock: clean_state.update(status='Failed',message=str(e))
+
+@app.get('/api/clean')
+def clean_status():
+    with clean_lock:return jsonify(clean_state)
+
+@app.post('/api/clean')
+def clean_start():
+    d=request.get_json() or {}
+    try:
+        ratio=float(d.get('ratio',.6)); minimum=int(d.get('min_views',5)); quantile=float(d.get('scale_quantile',.99))
+        if not .1<=ratio<=1 or not 1<=minimum<=100 or not .9<=quantile<=1:raise ValueError()
+    except (ValueError,TypeError):return jsonify(error='Invalid thresholds'),400
+    for job,i,path,size in model_artifacts():
+        if job['id']==d.get('job') and i==d.get('index') and job['status']=='Completed':
+            with clean_lock:
+                if clean_state['status']=='Running':return jsonify(error='Cleanup already running'),409
+                if not path.is_relative_to(Path(job['output_directory']).resolve()/'human_gaussian/09_web_export'):
+                    return jsonify(error='Select an original Human Gaussian model'),400
+                clean_state.clear()
+                clean_state.update(status='Running',message='Preparing CPU filter')
+                pool.submit(clean_worker,job,path,ratio,minimum,quantile)
+            return jsonify(ok=True),202
+    return jsonify(error='Model not found'),404
 
 @app.get('/api/jobs')
 def job_list():

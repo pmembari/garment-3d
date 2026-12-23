@@ -6,7 +6,7 @@
 </head><body><aside><h1>◇ Mouher</h1><nav><button onclick="location.href='/'">← Dashboard</button><button class="active">◇ 3D Viewer</button></nav></aside>
 <main><h1>Gaussian Splat Viewer</h1><p>Inspect existing static Gaussian models without training again. Models stay on this computer; the renderer is loaded from a public CDN.</p>
 <div id="controls"><select id="models" aria-label="Saved model"><option value="">Choose a saved model</option></select><button id="open" disabled>View model</button><button id="refresh">Refresh</button><label>Open local PLY <input id="file" type="file" accept=".ply"></label><button id="reset" disabled>Reset view</button><button id="full">Fullscreen</button><a id="download" hidden>Download PLY</a><a href="https://superspl.at/editor" target="_blank" rel="noopener noreferrer">Open SuperSplat editor</a></div>
-<p id="status" role="status">Choose a saved model or local Gaussian PLY.</p><div id="viewport"></div><p>Drag to orbit · scroll to zoom · right-drag to pan. Static 3D only; no motion timeline.</p>
+<article style="margin:12px 0"><h2>Clean Human Gaussian · Local CPU</h2><p>Select an original Human Gaussian PLY above. No retraining. A separate cleaned model will be saved.</p><div id="clean-controls" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><label>Mask consistency <input id="ratio" type="number" min=".1" max="1" step=".05" value=".6"></label><label>Minimum views <input id="minviews" type="number" min="1" max="100" value="5"></label><label>Scale quantile <input id="quantile" type="number" min=".9" max="1" step=".005" value=".99"></label><button id="clean">Clean selected model</button></div><p id="cleanstatus" role="status">Experimental foreground filter; review original and cleaned model.</p></article><p id="status" role="status">Choose a saved model or local Gaussian PLY.</p><div id="viewport"></div><p>Drag to orbit · scroll to zoom · right-drag to pan. Static 3D only; no motion timeline.</p>
 <script type="module">
 const $=id=>document.getElementById(id);
 let viewer=null, source=null, busy=false, entries=[], objectUrl=null;
@@ -34,5 +34,18 @@ $('file').onchange=()=>{const file=$('file').files[0];if(!file)return;if(objectU
 $('reset').onclick=()=>{if(source)load(source);};
 $('refresh').onclick=refresh;
 $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('viewport').requestFullscreen();}catch(e){status(e.message);}};
-refresh();
+const controlToken={{ token|tojson }};
+let cleaning=false;
+async function pollClean(){
+ try{const r=await fetch('/api/clean');if(!r.ok)throw Error('Status unavailable');const s=await r.json();$('cleanstatus').textContent=s.status+': '+s.message;if(s.status==='Running'){cleaning=true;$('clean').disabled=true;setTimeout(pollClean,1500);}else{const was=cleaning;cleaning=false;$('clean').disabled=false;if(was&&s.status==='Completed')await refresh();}}catch(e){$('cleanstatus').textContent=e.message;cleaning=false;$('clean').disabled=false;}
+}
+$('clean').onclick=async()=>{
+ if(cleaning||$('models').value==='')return;
+ const m=entries[Number($('models').value)];
+ if(!m||!m.relative.startsWith('human_gaussian/09_web_export/')){$('cleanstatus').textContent='Select an original Human Gaussian export.';return;}
+ if(!['ratio','minviews','quantile'].every(id=>$(id).checkValidity()))return;
+ cleaning=true;$('clean').disabled=true;
+ try{const r=await fetch('/api/clean',{method:'POST',headers:{'Content-Type':'application/json','X-Control-Token':controlToken},body:JSON.stringify({job:m.job,index:m.index,ratio:Number($('ratio').value),min_views:Number($('minviews').value),scale_quantile:Number($('quantile').value)})});const d=await r.json();if(!r.ok)throw Error(d.error);await pollClean();}catch(e){$('cleanstatus').textContent=e.message;cleaning=false;$('clean').disabled=false;}
+};
+refresh();pollClean();
 </script></main></body></html>
