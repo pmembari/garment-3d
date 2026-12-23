@@ -332,6 +332,51 @@ def docker_inventory():
     from docker_inventory import inventory
     return jsonify(inventory())
 
+@app.post('/api/docker/remove')
+def docker_remove():
+    from docker_inventory import remove_resource
+    d=request.get_json() or {}
+    kind,ident=d.get('kind'),d.get('id')
+    if not isinstance(ident,str) or not isinstance(kind,str) or d.get('confirm')!=ident:return jsonify(error='Exact confirmation required'),400
+    with lock:
+        if runtime_build['status'] in ('Running','Interrupted') or jobs.active or maintenance['status'] in ('Running','Restarting'):
+            return jsonify(error='Stop active work and verify interrupted builds first'),409
+        try:
+            result=remove_resource(kind,ident)
+            return jsonify(message=result or 'Docker operation completed')
+        except (ValueError,RuntimeError,OSError,subprocess.SubprocessError) as e:return jsonify(error=str(e)),400
+
+@app.get('/api/storage')
+def storage_inventory():
+    from runtime_registry import ROOT as runtime_root
+    mounts=[]
+    for path in (Path('/'),Path.home(),runtime_root):
+        if path.exists():
+            usage=shutil.disk_usage(path)
+            mounts.append(dict(path=str(path),total=usage.total,used=usage.used,free=usage.free))
+    bundles=[]
+    if runtime_root.exists():
+        for p in runtime_root.glob('*.tar.zst'):
+            if p.is_file() and not p.is_symlink():bundles.append(dict(name=p.name,bytes=p.stat().st_size))
+    return jsonify(mounts=mounts,bundles=bundles)
+
+@app.post('/api/storage/bundle/remove')
+def bundle_remove():
+    from runtime_registry import ROOT as runtime_root
+    d=request.get_json() or {}
+    name=d.get('name')
+    if not isinstance(name,str) or not re.fullmatch(r'[0-9a-f]{64}\.tar\.zst',name) or d.get('confirm')!=name:return jsonify(error='Exact bundle confirmation required'),400
+    with lock:
+        if jobs.active or runtime_build['status'] in ('Running','Interrupted') or maintenance['status'] in ('Running','Restarting'):return jsonify(error='Active or interrupted work'),409
+        p=runtime_root/name
+        if not p.is_file() or p.is_symlink():return jsonify(error='Bundle not found'),404
+        try:
+            manifest=runtime_root/'manifest.json'
+            if manifest.exists() and json.loads(manifest.read_text()).get('sha256')==name.split('.')[0]:manifest.unlink()
+            p.unlink()
+            return jsonify(ok=True)
+        except (OSError,ValueError) as e:return jsonify(error=str(e)),400
+
 @app.get('/runtimes')
 def runtimes_page():
     return render_template('runtimes.html',token=token)
