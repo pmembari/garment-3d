@@ -35,21 +35,32 @@ function sampleQuality(ctx,w,h,landmarks,roi){
  if(median<25||median>245||shadow>.55||highlight>.55)return {ok:false,message:'Adjust face lighting before capture'};
  return {ok:true,message:median<55||median>205?'Lighting review recommended':'Lighting acceptable'};
 }
+function instruction(p,t,q,ready){
+ if(!p)return 'Face the camera';
+ if(!q.ok)return q.message;
+ const yaw=wrap(t.yaw-p.yaw),pitch=t.pitch-p.pitch;
+ if(Math.abs(yaw)>4)return (yaw>0?'Turn left':'Turn right')+(Math.abs(yaw)<12?', a little more':'');
+ if(Math.abs(pitch)>7)return pitch>0?'Chin up':'Chin down';
+ if(Math.abs(p.roll)>8)return 'Straighten your head';
+ return ready?'Perfect. Hold still.':'Hold still';
+}
 function gate(){let since=null,last=null,ready=false;return {reset(){since=last=null;ready=false;},update(p,t,now){
  const stable=matches(p,t)&&(!last||now-last.time<=400&&Math.abs(wrap(p.yaw-last.pose.yaw))<=3&&Math.abs(p.pitch-last.pose.pitch)<=3);
  if(!stable){since=null;ready=false;}else if(since===null)since=now;
  last=p?{pose:p,time:now}:null;
  const next=since!==null&&now-since>=700,entered=next&&!ready;ready=next;return {ready,entered};
  }};}
-if(typeof module!=='undefined'&&module.exports){module.exports={angles,target,matches,gate};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={angles,target,matches,gate,instruction};return;}
 const local='/static/vendor/mediapipe-0.10.21';
 let generation=0,timer=null,model=null,audio=null,loading=null;
 function unlock(){try{const A=root.AudioContext||root.webkitAudioContext;if(A){audio=audio||new A();audio.resume().catch(()=>{});}}catch{}}
 function beep(){if(!audio||audio.state!=='running')return;for(const [i,hz] of [660,880].entries()){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.14;o.frequency.value=hz;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.10,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+.11);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.12);}}
-function stop(){generation++;clearTimeout(timer);timer=null;if(model){model.close();model=null;}}
-async function start({video,step,subject,method,report,sound,auto,capture,roi}){
+let spoken='',spokenAt=-Infinity;
+function speak(message,force=false){if(!root.speechSynthesis||!root.SpeechSynthesisUtterance)return;const now=performance.now();if(!force&&(now-spokenAt<1700||(spoken===message&&now-spokenAt<3500)))return;root.speechSynthesis.cancel();const u=new root.SpeechSynthesisUtterance(message);u.lang='en-US';u.rate=.95;root.speechSynthesis.speak(u);spoken=message;spokenAt=now;}
+function stop(){root.speechSynthesis?.cancel();spoken='';spokenAt=-Infinity;generation++;clearTimeout(timer);timer=null;if(model){model.close();model=null;}}
+async function start({video,step,subject,method,report,sound,auto,capture,roi,voice=()=>false}){
  stop();const id=generation,t=target(step,subject,method);
- if(!t){report({message:step.kind==='photo'?'Live angle unavailable for this view; follow the guide manually.':'Pose guidance is available on head photo steps.'});return;}
+ if(!t){const message='Automatic angle tracking unavailable for this view. Follow the capture guide manually.';report({message});if(voice())speak(message,true);return;}
  report({message:'Loading local face pose model…',target:t});
  let detector;
  try{
@@ -58,22 +69,30 @@ async function start({video,step,subject,method,report,sound,auto,capture,roi}){
  detector=await vision.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:local+'/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,minFaceDetectionConfidence:.6,minFacePresenceConfidence:.6,minTrackingConfidence:.6,outputFacialTransformationMatrixes:true});
  if(id!==generation){detector.close();return;}model=detector;
  }catch(e){if(id===generation)report({message:'Pose model unavailable: '+e.message+' — manual capture available.'});return;}
- const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),g=gate();let lastFrame=-1,fired=false;
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),g=gate();let lastFrame=-1,fired=false,countStart=null,lastCount=null;
  function tick(){
   if(id!==generation)return;
-  if(!video.srcObject||video.paused||video.readyState<2||document.hidden){g.reset();timer=setTimeout(tick,160);return;}
+  if(!video.srcObject||video.paused||video.readyState<2||document.hidden){g.reset();countStart=null;lastCount=null;timer=setTimeout(tick,160);return;}
   if(video.currentTime===lastFrame){timer=setTimeout(tick,160);return;}lastFrame=video.currentTime;
   try{
    const scale=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));ctx.drawImage(video,0,0,canvas.width,canvas.height);
    const now=performance.now(),r=detector.detectForVideo(canvas,now),p=angles(r.facialTransformationMatrixes?.[0]?.data);
    const quality=sampleQuality(ctx,canvas.width,canvas.height,r.faceLandmarks?.[0],roi?.());const state=g.update(quality.ok?p:null,t,now);
-   report({pose:p,target:t,ready:state.ready,message:!p?'Face not visible — no angle verified.':!quality.ok?quality.message:state.ready?'Correct pose — hold still and capture. '+quality.message:matches(p,t)?'Hold still…': 'Adjust rotation and elevation to target.'});
+   let message=instruction(p,t,quality,state.ready);
+   if(!state.ready||!auto()){if(countStart!==null&&voice())speak('Hold still. Countdown cancelled.',true);countStart=null;lastCount=null;}
    if(state.entered&&sound())beep();
-   if(state.ready&&auto()&&!fired){fired=true;capture();return;}
+   if(state.ready&&auto()&&!fired){
+    if(countStart===null)countStart=now;
+    const remaining=Math.max(0,3-Math.floor((now-countStart)/1000));
+    if(remaining!==lastCount){lastCount=remaining;if(voice())speak(remaining?String(remaining):'Capturing',true);}
+    message=remaining?'Hold still · '+remaining:'Capturing';
+    if(remaining===0){fired=true;capture();return;}
+   }else if(voice())speak(message,state.entered);
+   report({pose:p,target:t,ready:state.ready,message});
   }catch(e){report({message:'Pose tracking stopped: '+e.message+' — manual capture available.'});stop();return;}
   timer=setTimeout(tick,160);
  }
  tick();
 }
-root.MouherLivePose={start,stop,unlock};
+root.MouherLivePose={start,stop,unlock,speak};
 })(typeof window==='undefined'?globalThis:window);

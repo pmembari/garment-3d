@@ -504,7 +504,7 @@ def eco_accept():
                 q=json.loads((folder/'quality.json').read_text())
                 if not q['passed'] or q.get('step')!=step:
                     raise ValueError('Photo or geometric quality failed; capture this view again')
-                if d.get('manualApproved') is not True:
+                if d.get('manualApproved') is not True and d.get('autoApproved') is not True:
                     raise ValueError('Final manual approval required')
                 from capture_geometry import evaluate, prior_steps
                 # Re-evaluate against current references under the same lock.
@@ -515,12 +515,14 @@ def eco_accept():
                     if q['geometry'].get('duplicate_suspected') is not False:
                         raise ValueError('Duplicate or unverified geometry; retake this view')
                     if 'geometry' not in q.setdefault('warnings',[]):q['warnings'].append('geometry')
+                if d.get('autoApproved') is True and (q.get('warnings') or not q.get('geometry',{}).get('passed') or q.get('mask_schema')!='roi-v2'):
+                    raise ValueError('Automatic acceptance requires clean semantic QA and geometry')
                 if q.get('warnings') and d.get('warningsApproved') is not True:
                     raise ValueError('Explicit warning approval required')
                 q['warningsApproved']=bool(q.get('warnings') and d.get('warningsApproved'))
                 old_path=record_path(root,step)
                 old=json.loads(old_path.read_text()) if old_path.exists() else None
-                record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':True}
+                record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':d.get('manualApproved') is True,'autoApproved':d.get('autoApproved') is True}
                 record['maskLayers']={name:step+'.'+name+'.png' for name in ('semantic','ignore','trimap','alpha') if (folder/(name+'.png')).is_file()}
                 record=paths_for(record)
                 # Stage a candidate using a temporary copy of metadata and hard links.
