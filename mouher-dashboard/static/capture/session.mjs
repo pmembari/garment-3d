@@ -1,0 +1,248 @@
+import { close } from "./camera-lifecycle.mjs";
+import { buttons, clearPreview, eco, render, status } from "./capture-ui.mjs";
+import { $, configKey, detail, format, method, simple, steps } from "./configuration.mjs";
+import { initializeSemanticInspector } from "./inspector-actions.mjs";
+import { reviewSaved } from "./review.mjs";
+import { captureState, semanticEditor } from "./state.mjs";
+
+export async function save(state) {
+  const s = steps[captureState.index];
+  if (
+    captureState.busy ||
+    state !== "accepted" ||
+    !$("studioConfirm").checked ||
+    (s.kind === "photo" &&
+      (!captureState.pending?.passed ||
+        window.SemanticAnnotationEngine.isStaleQa(
+          { generation: captureState.pending.generation, revision: captureState.pending.revision },
+          { generation: captureState.qaGeneration, revision: captureState.annotationRevision },
+        )))
+  )
+    return;
+  if (
+    captureState.pending?.warnings?.length &&
+    !confirm(
+      "Accept this photo with recorded quality warnings: " +
+        captureState.pending.warnings.join(", ") +
+        "? Reconstruction quality may be reduced.",
+    )
+  )
+    return;
+  captureState.busy = true;
+  close();
+  buttons();
+  try {
+    const payload = {
+      session: captureState.session,
+      step: s.id,
+      attempt: captureState.pending?.attempt,
+      manualApproved: true,
+      warningsApproved: !!captureState.pending?.warnings?.length,
+      targetAngle: s.angle ?? null,
+      elevation: s.height ?? null,
+      estimatedPose: captureState.capturedPose,
+    };
+    if (s.kind === "photo" && captureState.pending?.attempt) {
+      payload.annotationState = semanticEditor.export();
+      payload.annotationRevision = captureState.annotationRevision;
+    }
+    const d = await eco("accept", payload);
+    captureState.records.set(s.id, d.record);
+    const refreshed = await eco("session", { session: captureState.session });
+    captureState.records = new Map(refreshed.records.map((r) => [r.step, r]));
+    if (simple && captureState.index < steps.length - 1) captureState.index++;
+    render();
+    status(
+      steps.every((x) => captureState.records.has(x.id))
+        ? "All planned views saved. Finish dataset below."
+        : "Saved! Follow the next picture.",
+    );
+  } catch (e) {
+    status(e.message);
+  } finally {
+    captureState.busy = false;
+    buttons();
+  }
+}
+
+export async function navigate(i) {
+  if (captureState.busy) return;
+  if (
+    i > captureState.index &&
+    steps.slice(0, i).some((s) => !s.optional && !captureState.records.has(s.id))
+  ) {
+    status("Complete the current required step first.");
+    $("studioStep").value = String(captureState.index);
+    return;
+  }
+  if ((captureState.pending || captureState.editBlob) && !confirm("Discard unsaved attempt?")) {
+    $("studioStep").value = String(captureState.index);
+    return;
+  }
+  if (captureState.pending?.attempt) {
+    try {
+      await eco("discard", { session: captureState.session, attempt: captureState.pending.attempt });
+    } catch (e) {
+      status(e.message);
+      return;
+    }
+  }
+  close();
+  captureState.box = null;
+  captureState.index = i;
+  render();
+}
+
+export function download(blob, name) {
+  const a = document.createElement("a"),
+    u = URL.createObjectURL(blob);
+  a.href = u;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+
+export function filename(r) {
+  return (
+    r.group +
+    "/" +
+    r.step +
+    (r.blob.type.startsWith("image/")
+      ? ".jpg"
+      : r.blob.type.includes("mp4")
+        ? ".mp4"
+        : ".webm")
+  );
+}
+
+export function bindSession() {
+  $("studioSetupNext").onclick = () => {
+    $("studioConfirm").checked = true;
+    save("accepted");
+  };
+
+  $("studioAccept").onclick = () => {
+    if (!$("studioAccept").disabled) save("accepted");
+  };
+
+  $("studioFinish").onclick = () => $("studioExport").click();
+
+  $("studioSkip").onclick = () => {
+    if (
+      steps[captureState.index].optional &&
+      (!captureState.records.has(steps[captureState.index].id) ||
+        confirm("Replace existing optional capture with skipped?"))
+    )
+      save("skipped");
+  };
+
+  $("studioDiscard").onclick = async () => {
+    if (captureState.busy) return;
+    captureState.busy = true;
+    buttons();
+    try {
+      if (captureState.pending?.attempt)
+        await eco("discard", { session: captureState.session, attempt: captureState.pending.attempt });
+      clearPreview();
+      status("Unsaved attempt discarded. Open camera to recapture.");
+      if (captureState.records.get(steps[captureState.index].id)?.kind === "photo")
+        reviewSaved(steps[captureState.index].id);
+    } catch (e) {
+      status(e.message);
+    } finally {
+      captureState.busy = false;
+      buttons();
+    }
+  };
+
+  $("studioPrev").onclick = () => navigate(captureState.index - 1);
+
+  $("studioNext").onclick = () => navigate(captureState.index + 1);
+
+  $("studioStep").onchange = (e) => navigate(Number(e.target.value));
+
+  $("studioConfirm").onchange = buttons;
+
+  $("studioExport").onclick = async () => {
+    try {
+      const d = await eco("manifest", {
+        version: 1,
+        session: captureState.session,
+        staticGroup: "static_subject",
+        captureMethod: method,
+        captureFormat: format,
+        detail,
+        maskRequired: true,
+        anglesAreTargets: true,
+        missingRequired: steps
+          .filter((s) => !captureState.records.has(s.id))
+          .map((s) => s.id),
+      });
+      status(
+        "Dataset manifest saved: " +
+          d.path +
+          " — full 3D coverage still needs reconstruction validation.",
+      );
+    } catch (e) {
+      status(e.message);
+    }
+  };
+
+  $("studioList").onclick = async () => {
+    try {
+      const d = await eco("session", { session: captureState.session });
+      $("studioFiles").textContent = d.path;
+    } catch (e) {
+      status(e.message);
+    }
+  };
+
+  $("studioNew").onclick = async () => {
+    window.MouherScene.reset();
+    captureState.pointerZero = null;
+    captureState.pointerROI = null;
+    if (!confirm("Start a new session? Existing captures remain on disk."))
+      return;
+    captureState.session = crypto.randomUUID();
+    localStorage.setItem("mouherGeometrySession-" + configKey, captureState.session);
+    captureState.records.clear();
+    captureState.box = null;
+    close();
+    captureState.index = 0;
+    render();
+  };
+
+  window.addEventListener("pagehide", close);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) close();
+  });
+
+  for (const [i, s] of steps.entries()) {
+    const o = document.createElement("option");
+    o.value = i;
+    o.textContent = i + 1 + ". " + s.title;
+    $("studioStep").append(o);
+  }
+
+  initializeSemanticInspector();
+
+  (async () => {
+    try {
+      captureState.session =
+        localStorage.getItem("mouherGeometrySession-" + configKey) ||
+        crypto.randomUUID();
+      localStorage.setItem("mouherGeometrySession-" + configKey, captureState.session);
+      const d = await eco("session", { session: captureState.session });
+      for (const r of d.records) captureState.records.set(r.step, r);
+      captureState.db = true;
+      captureState.index = steps.findIndex((s) => !captureState.records.has(s.id));
+      if (captureState.index < 0) captureState.index = steps.length - 1;
+      render();
+      status("Ready. Follow the picture and instructions.");
+    } catch (e) {
+      status("Local storage unavailable: " + e.message);
+      buttons();
+    }
+  })();
+}
