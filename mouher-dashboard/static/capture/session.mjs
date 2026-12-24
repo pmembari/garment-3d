@@ -5,12 +5,13 @@ import { initializeSemanticInspector } from "./inspector-actions.mjs";
 import { reviewSaved } from "./review.mjs";
 import { captureState, semanticEditor } from "./state.mjs";
 
-export async function save(state) {
+export async function save(state, automatic = false) {
   const s = steps[captureState.index];
   if (
     captureState.busy ||
     state !== "accepted" ||
-    !$("studioConfirm").checked ||
+    (!automatic && !$("studioConfirm").checked) ||
+    (automatic && (format !== "video" || captureState.pending?.warnings?.length)) ||
     (s.kind === "photo" &&
       (!captureState.pending?.passed ||
         window.SemanticAnnotationEngine.isStaleQa(
@@ -36,7 +37,8 @@ export async function save(state) {
       session: captureState.session,
       step: s.id,
       attempt: captureState.pending?.attempt,
-      manualApproved: true,
+      manualApproved: !automatic,
+      autoApproved: automatic,
       warningsApproved: !!captureState.pending?.warnings?.length,
       targetAngle: s.angle ?? null,
       elevation: s.height ?? null,
@@ -50,7 +52,7 @@ export async function save(state) {
     captureState.records.set(s.id, d.record);
     const refreshed = await eco("session", { session: captureState.session });
     captureState.records = new Map(refreshed.records.map((r) => [r.step, r]));
-    if (simple && captureState.index < steps.length - 1) captureState.index++;
+    if (format !== "video" && simple && captureState.index < steps.length - 1) captureState.index++;
     render();
     status(
       steps.every((x) => captureState.records.has(x.id))
@@ -242,7 +244,7 @@ export function bindSession() {
       captureState.index = steps.findIndex((s) => !captureState.records.has(s.id));
       if (captureState.index < 0) captureState.index = steps.length - 1;
       render();
-      status("Ready. Follow the picture and instructions.");
+      status(format === "video" ? "Ready. Record or import video, then select frames." : "Ready. Follow the picture and instructions.");
     } catch (e) {
       status("Local storage unavailable: " + e.message);
       buttons();

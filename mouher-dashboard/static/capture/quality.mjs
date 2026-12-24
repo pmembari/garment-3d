@@ -1,7 +1,8 @@
 import { capturedQA } from "./api.mjs";
 import { ensureAutomaticBase } from "./automatic-base.mjs";
 import { buttons, displayMask, eco, status } from "./capture-ui.mjs";
-import { $, steps } from "./configuration.mjs";
+import { $, format, steps } from "./configuration.mjs";
+import { save } from "./session.mjs";
 import { requestRender } from "./editor-controls.mjs";
 import { renderSemanticInspector } from "./inspector.mjs";
 import { ensureLightRendered } from "./lighting.mjs";
@@ -55,7 +56,7 @@ export async function analyzeEdit() {
     return;
   }
   captureState.pending = {
-    warnings: result.report.warnings || [],
+    warnings: (result.report.warnings || []).filter(w => !(format === "video" && result.report.geometry?.stage === "video_annotation" && w === "geometry")),
     attempt: result.attempt,
     mask: result.mask,
     revision,
@@ -82,6 +83,15 @@ export async function analyzeEdit() {
   );
   renderSemanticInspector();
   requestRender();
+  if (format === "video" && $("videoApproval").value !== "manual" && captureState.pending.passed && !captureState.pending.warnings.length) {
+    const attempt = captureState.pending.attempt;
+    const acceptWhenIdle = () => {
+      if (captureState.pending?.attempt !== attempt || $("videoApproval").value === "manual") return;
+      if (captureState.busy) { setTimeout(acceptWhenIdle, 100); return; }
+      save("accepted", true);
+    };
+    setTimeout(acceptWhenIdle, 0);
+  }
 }
 
 export function bindQuality() {

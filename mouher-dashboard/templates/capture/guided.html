@@ -29,9 +29,8 @@
         <p id="studioCount"></p>
         <div id="deferredReview" class="actions"></div><label>Review or recapture a step <select
             id="studioStep"></select></label>
-        <div class="actions"><button id="studioPrev">Previous</button><button id="studioNext">Next accepted
-            step</button></div>
-        <div class="tip">
+        <div class="actions"><button id="studioPrev">Previous</button><button id="studioNext">{{ "Next frame" if request.args.get("format") == "video" else "Next accepted step" }}</button></div>
+        <div class="tip" id="photoGuide" {% if request.args.get("format") == "video" %}hidden{% endif %}>
           <h3 id="studioTitle"></h3>
           <p id="studioGroup" hidden></p>
           <p id="studioTip"></p>
@@ -53,10 +52,11 @@
           <div id="studioVideoWrap" style="position:relative;background:#080b13;max-width:640px;margin:auto"><video
               id="studioVideo" autoplay muted playsinline
               style="touch-action:none;display:block;width:100%;max-height:65vh;object-fit:contain"></video>
+            <div id="videoRecOverlay" hidden role="status" style="position:absolute;top:10px;left:10px;background:#b91c1c;color:white;padding:10px 16px;border-radius:8px;font-weight:bold;font-size:20px;z-index:5;pointer-events:none">● REC <span id="videoElapsed">00:00</span></div>
             <div id="studioBox" hidden
               style="position:absolute;border:2px dashed #86efac;pointer-events:none;box-sizing:border-box"></div>
           </div>
-          <p id="studioSelection">Keep the whole subject inside the outline. Drag to adjust if needed.</p>
+          <p id="studioSelection" {% if request.args.get("format") == "video" %}hidden{% endif %}>Keep the whole subject inside the outline. Drag to adjust if needed.</p>
           <section id="livePosePanel" hidden
             style="padding:10px;border:1px solid #475569;border-radius:10px;margin:8px 0">
             <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><strong>360° orientation
@@ -89,12 +89,12 @@
             <p id="livePoseDiagnostics" class="muted"></p>
             <p id="livePoseStatus" role="status" style="margin:4px 0">Waiting for camera</p>
           </section>
-          <section id="sceneLive"><strong>Scene objects (independent detections)</strong>
+          <section id="sceneLive" {% if request.args.get("format") == "video" %}hidden{% endif %}><strong>Scene objects (independent detections)</strong>
             <p id="sceneLiveStatus" role="status">Open camera to detect objects.</p>
           </section>
           <p id="studioMetrics" class="muted">Camera off</p>
           <p id="studioAdvice" hidden></p>
-          <div class="actions"><button id="studioTake" class="primary" disabled {% if request.args.get("format") == "video" %}hidden{% endif %}>Take photo</button><button id="videoStartNearCamera" type="button" class="primary" disabled {% if request.args.get("format") != "video" %}hidden{% endif %}>Start recording</button><button id="videoStopNearCamera" type="button" disabled {% if request.args.get("format") != "video" %}hidden{% endif %}>Stop recording</button><button
+          <div class="actions"><button id="studioTake" class="primary" disabled {% if request.args.get("format") == "video" %}hidden{% endif %}>Take photo</button><button
               id="studioDiscard" disabled>Retake / discard</button></div>
           <p id="studioCaptureHint" role="status">Open camera and wait for preview.</p>
           <section class="annotation-shell" id="annotationShell" hidden>

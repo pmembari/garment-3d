@@ -12,7 +12,7 @@ import { captureState } from "./state.mjs";
 
 export function bindCameraActions() {
   $("studioOpen").onclick = async () => {
-    window.MouherLivePose.unlock();
+    if (format !== "video") window.MouherLivePose.unlock();
     captureState.opening = true;
     buttons();
     try {
@@ -31,12 +31,18 @@ export function bindCameraActions() {
       await video.play();
       if (!captureState.box) captureState.box = [0.06, 0.06, 0.88, 0.88];
       $("studioCameraArea").classList.add("camera-on");
-      showBox();
+      if (format !== "video") showBox();
       captureState.stream.getVideoTracks()[0].addEventListener("ended", () => {
         if (captureState.rec?.state === "recording") captureState.rec.stop();
         close();
         status("Camera disconnected.");
       });
+      if (format === "video") {
+        $("studioBox").hidden = true;
+        $("studioMetrics").textContent = `${video.videoWidth}×${video.videoHeight} · ${captureState.stream.getVideoTracks()[0].getSettings().frameRate ?? "unknown"} FPS · no live AI`;
+        status("Camera ready. Press Start recording.");
+        return;
+      }
       status(
         steps[captureState.index].kind === "setup"
           ? "Check your camera framing, then confirm setup."

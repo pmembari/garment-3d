@@ -6,6 +6,7 @@ import { resetLightState } from "../lighting.mjs";
 import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
+import { recordingIndicator } from "./recording-indicator.mjs";
 
 const placeholder = {id:"video_capture", kind:"video", group:"static_subject", title:"Record or import video", tip:"Record a rigid subject, then review sampled frames.", optional:true};
 
@@ -35,13 +36,14 @@ async function ingest(blob,name) {
   data.append("sampling",$("videoSampleFps").value);
   data.append("video",blob,name);
   captureState.busy=true; buttons();
+  $("videoWorking").hidden=false;
   $("videoStatus").textContent="Saving original and extracting raw frames…";
   try {
     const response=await post("upload",data,true);
     applyManifest(await response.json());
     render();
   } catch(e) { $("videoStatus").textContent=e.message; }
-  finally { captureState.busy=false;buttons(); }
+  finally { $("videoWorking").hidden=true;captureState.busy=false;buttons(); }
 }
 
 async function loadFrame() {
@@ -78,8 +80,7 @@ export function bindVideoReview() {
   };
   if(format!=="video")return;
   $("videoControls").hidden=false;
-  $("videoStartNearCamera").onclick=()=>$("videoStart").click();
-  $("videoStopNearCamera").onclick=()=>$("videoStop").click();
+
   window.mouherRestoreVideo=async()=>applyManifest(await (await post("session",{session:captureState.session})).json());
   $("videoRecordFps").onchange=()=>{if(captureState.stream && !captureState.rec){close();status("Reopen camera to apply FPS.");}};
   $("videoStart").onclick=()=>{
@@ -91,9 +92,11 @@ export function bindVideoReview() {
       const rec=new MediaRecorder(captureState.stream);
       captureState.rec=rec;
       const chunks=[];
-      rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-      rec.onerror=e=>{$("videoStatus").textContent=e.error?.message||"Recording failed";};
+      const indicator=recordingIndicator(rec, actual);
+      rec.ondataavailable=e=>{if(e.data.size){chunks.push(e.data);indicator.addBytes(e.data.size);}};
+      rec.onerror=e=>{indicator.stop();$("videoStatus").textContent=e.error?.message||"Recording failed";};
       rec.onstop=async()=>{
+        indicator.stop();
         captureState.rec=null;
         close();
         const type=rec.mimeType||"video/webm";
@@ -102,10 +105,10 @@ export function bindVideoReview() {
         else buttons();
       };
       window.MouherLivePose?.stop();window.MouherScene?.stop();
+      rec.onstart=()=>{indicator.start();$("videoStatus").textContent="Recording in progress. Press Stop recording to finish.";buttons();};
       rec.start(500);
-      $("videoStatus").textContent="Recording · camera reports "+(actual??"unknown")+" FPS. Stop to extract frames.";
       buttons();
-    }catch(e){$("videoStatus").textContent=e.message;}
+    }catch(e){captureState.rec=null;$("videoStatus").textContent=e.message;buttons();}
   };
   $("videoStop").onclick=()=>{if(captureState.rec?.state==="recording")captureState.rec.stop();};
   $("videoImport").onclick=()=>{const file=$("videoFile").files[0];if(file)ingest(file,file.name);else $("videoStatus").textContent="Choose a video file first.";};

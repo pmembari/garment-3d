@@ -1,11 +1,14 @@
 <section id="videoControls" {% if request.args.get("format") != "video" %}hidden{% endif %} class="tip">
   <h3>Video recording and raw frame review</h3>
   <label>Recording FPS <select id="videoRecordFps"><option>30</option><option>60</option></select></label>
-  <label>Sampling FPS <select id="videoSampleFps"><option>1</option><option>5</option><option>15</option><option selected>30</option><option>60</option></select></label>
+  <label>Sampling FPS <select id="videoSampleFps"><option>1</option><option selected>5</option><option>15</option><option>30</option><option>60</option></select></label>
   <div class="actions"><button id="videoStart" type="button" class="primary" disabled>Start recording</button><button id="videoStop" type="button" disabled>Stop recording</button></div>
   <label>Or import a video <input id="videoFile" type="file" accept="video/*"></label>
   <button id="videoImport" type="button" disabled>Extract raw frames</button>
+  <label>Frame approval <select id="videoApproval"><option value="manual">Manual review</option><option value="automatic">Automatic (clean QA only)</option><option value="hybrid" selected>Hybrid (review warnings)</option></select></label>
+  <p id="videoRecordingStats" aria-live="off">Camera off</p>
+  <progress id="videoWorking" hidden style="width:100%"></progress>
   <p id="videoStatus" role="status">Open camera after selecting FPS. Max 999 sampled frames per clip.</p>
   <button id="videoLoadFrame" type="button" disabled>Load selected raw frame into Annotation Studio</button>
-  <p>Use the step selector to review frames. Only manually approved frames can be exported. Video geometry is not verified.</p>
+  <p>Use the step selector to review frames. Only QA-passed, manually or automatically approved frames can be exported. Video geometry is not verified.</p>
 </section>

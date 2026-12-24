@@ -34,6 +34,7 @@ export async function eco(endpoint, data) {
 }
 
 export function drawGuide(s) {
+  if (format === "video") return;
   const g = window.MouherCaptureGuide.render(
     s,
     method,
@@ -49,7 +50,7 @@ export function drawGuide(s) {
 export function render() {
   const s = steps[captureState.index],
     done = steps.filter((x) => captureState.records.has(x.id)).length,
-    required = steps.filter((x) => !x.optional),
+    required = steps.filter((x) => format === "video" ? x.kind === "photo" : !x.optional),
     accepted = required.filter(
       (x) => captureState.records.get(x.id)?.state === "accepted",
     ).length;
@@ -58,7 +59,7 @@ export function render() {
   $("studioTip").textContent = s.tip;
   $("studioGroup").textContent =
     s.group + " · " + s.kind + (s.optional ? " · optional" : " · required");
-  $("studioProgress").max = required.length;
+  $("studioProgress").max = Math.max(1, required.length);
   $("studioProgress").value = accepted;
   $("studioCount").textContent =
     accepted +
@@ -134,10 +135,11 @@ export function buttons() {
   $("studioTake").hidden = format === "video";
   $("studioTake").disabled = locked || !cameraReady();
   if (format === "video") {
-    $("videoStart").disabled = locked || !cameraReady() || !captureState.db;
+    $("videoStart").disabled = locked || !cameraReady() || !captureState.db || s.kind !== "video";
     $("videoStop").disabled = !active;
-    $("videoStartNearCamera").disabled = $("videoStart").disabled;
-    $("videoStopNearCamera").disabled = $("videoStop").disabled;
+    $("videoRecordFps").disabled = locked;
+    $("videoSampleFps").disabled = locked;
+    $("videoApproval").disabled = locked;
     $("videoImport").disabled = locked || !captureState.db;
     $("videoLoadFrame").disabled = locked || s.kind !== "photo";
     $("studioNext").disabled = locked;
@@ -153,6 +155,7 @@ export function buttons() {
         : !captureState.db
           ? "Photo capture available; session storage unavailable, saving may fail."
           : "Camera ready. Take photo, then edit the mask.";
+  if (format === "video") $("studioCaptureHint").textContent = active ? "Recording in progress — press Stop recording to finish." : captureState.busy ? "Processing video or selected frame…" : cameraReady() ? "Camera ready — press Start recording." : "Open camera or import video.";
   $("studioPolygonControls").hidden = !captureState.editBlob;
   $("studioAccept").disabled =
     locked || !captureState.db || !$("studioConfirm").checked || !captureState.pending?.passed;

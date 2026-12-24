@@ -209,11 +209,13 @@ def eco_accept():
                         )
                     if "geometry" not in q.setdefault("warnings", []):
                         q["warnings"].append("geometry")
-                if q["geometry"].get("stage") == "video_annotation" and d.get("manualApproved") is not True:
-                    raise ValueError("Video frames require explicit manual approval")
+                video_frame = q["geometry"].get("stage") == "video_annotation"
+                if video_frame:
+                    q["warnings"] = [w for w in q.get("warnings", []) if w != "geometry"]
+                    q["geometryVerified"] = False
                 if d.get("autoApproved") is True and (
                     q.get("warnings")
-                    or not q.get("geometry", {}).get("passed")
+                    or (not video_frame and not q.get("geometry", {}).get("passed"))
                     or q.get("mask_schema") not in ("roi-v2", "semantic-v2")
                 ):
                     raise ValueError(

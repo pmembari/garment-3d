@@ -264,7 +264,11 @@ def extract_session(root, data):
         for row in dataset_records(root)
         if row.get("kind") == "photo"
         and row.get("state") == "accepted"
-        and row.get("manualApproved") is True
+        and (row.get("manualApproved") is True or (
+            row.get("autoApproved") is True
+            and row.get("quality", {}).get("geometry", {}).get("stage") == "video_annotation"
+            and not row.get("quality", {}).get("warnings")
+        ))
         and row.get("quality", {}).get("passed") is True
     ]
     if selected_steps is not None:
