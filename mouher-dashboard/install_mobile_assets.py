@@ -18,6 +18,7 @@ MODELS = {
     "selfie.tflite": "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite",
     "human.tflite": "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite",
 }
+MODELS["efficientdet_lite0.tflite"] = "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite"
 MODELS["face_landmarker.task"] = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
 REQUIRED = ["vision_bundle.mjs", "wasm/vision_wasm_internal.js",
             "wasm/vision_wasm_internal.wasm", "wasm/vision_wasm_nosimd_internal.js",

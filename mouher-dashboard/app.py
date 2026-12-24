@@ -456,6 +456,8 @@ def capture_subject_quality():
         migrate_dataset(root)
         attempt=secrets.token_hex(16)
         q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')),semantic_raw=request.files['semantic_mask'].read() if 'semantic_mask' in request.files else None,mobile_classes=json.loads(request.form.get('mobile_classes','null')),capture_target=request.form.get('capture_target'))
+        from scene_metadata import validate_scene
+        q['sceneObjects']=validate_scene(json.loads(request.form.get('scene_objects','[]')))
         sidecars=q.pop('sidecars',{})
         mask=base64.b64decode(q.pop('mask'))
         step=request.form.get('step','')
