@@ -2,7 +2,7 @@ export const $ = (id) => document.getElementById(id);
 
 export const params = new URLSearchParams(location.search);
 
-if (params.get("format") !== "photo") params.set("format", "photo");
+if (!["photo", "video"].includes(params.get("format"))) params.set("format", "photo");
 
 for (const [id, key] of [
   ["studioMethod", "method"],
@@ -53,7 +53,8 @@ export const steps = [
   },
 ];
 
-for (const h of heights) {
+if (format === "video") steps.splice(0, steps.length, {id:"video_capture", kind:"video", group:"static_subject", title:"Record or import video", tip:"Record a rigid subject, then review sampled frames.", optional:true});
+for (const h of (format === "photo" ? heights : [])) {
   if (format !== "video")
     for (let i = 0; i < count; i++) {
       const angle = (i * 360) / count;

@@ -66,9 +66,9 @@ export async function save(state) {
 }
 
 export async function navigate(i) {
-  if (captureState.busy) return;
+  if (captureState.busy || i < 0 || i >= steps.length || captureState.rec?.state === "recording") return;
   if (
-    i > captureState.index &&
+    format !== "video" && i > captureState.index &&
     steps.slice(0, i).some((s) => !s.optional && !captureState.records.has(s.id))
   ) {
     status("Complete the current required step first.");
@@ -91,6 +91,7 @@ export async function navigate(i) {
   captureState.box = null;
   captureState.index = i;
   render();
+  if (format === "video") window.dispatchEvent(new Event("mouher-video-step"));
 }
 
 export function download(blob, name) {
@@ -206,6 +207,7 @@ export function bindSession() {
     captureState.session = crypto.randomUUID();
     localStorage.setItem("mouherGeometrySession-" + configKey, captureState.session);
     captureState.records.clear();
+    if (format === "video") await window.mouherRestoreVideo();
     captureState.box = null;
     close();
     captureState.index = 0;
@@ -236,6 +238,7 @@ export function bindSession() {
       const d = await eco("session", { session: captureState.session });
       for (const r of d.records) captureState.records.set(r.step, r);
       captureState.db = true;
+      if (format === "video") await window.mouherRestoreVideo();
       captureState.index = steps.findIndex((s) => !captureState.records.has(s.id));
       if (captureState.index < 0) captureState.index = steps.length - 1;
       render();

@@ -209,6 +209,8 @@ def eco_accept():
                         )
                     if "geometry" not in q.setdefault("warnings", []):
                         q["warnings"].append("geometry")
+                if q["geometry"].get("stage") == "video_annotation" and d.get("manualApproved") is not True:
+                    raise ValueError("Video frames require explicit manual approval")
                 if d.get("autoApproved") is True and (
                     q.get("warnings")
                     or not q.get("geometry", {}).get("passed")
@@ -334,7 +336,7 @@ def eco_accept():
                         (r for r in rows if key(r["step"]) > key(step)),
                         key=lambda r: key(r["step"]),
                     )[:2]
-                    for r in following:
+                    for r in ([] if q["geometry"].get("stage") == "video_annotation" else following):
                         sem = r.get("maskLayers", {}).get("semantic")
                         geometry_path = r.get("subjectMask") or r["mask"]
                         g = evaluate(

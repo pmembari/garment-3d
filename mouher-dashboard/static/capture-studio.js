@@ -1,5 +1,5 @@
 // Compatibility entry point for the modular capture studio.
-import("./capture/bootstrap.mjs?v=1")
+import("./capture/bootstrap.mjs?v=video-1")
   .then(({ startCaptureStudio }) => startCaptureStudio())
   .catch((error) => {
     console.error("Capture studio initialization failed", error);

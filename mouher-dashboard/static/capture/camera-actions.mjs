@@ -1,7 +1,7 @@
 import { close } from "./camera-lifecycle.mjs";
 import { showBox } from "./camera-roi.mjs";
 import { buttons, cameraReady, clearPreview, eco, render, showPreview, status } from "./capture-ui.mjs";
-import { $, count, method, steps, subject, video } from "./configuration.mjs";
+import { $, count, format, method, steps, subject, video } from "./configuration.mjs";
 import { resetLightState } from "./lighting.mjs";
 import { startPointer } from "./orientation-guide.mjs";
 import { drawPolygons } from "./overlay.mjs";
@@ -24,7 +24,7 @@ export function bindCameraActions() {
           facingMode: { ideal: "environment" },
           width: { ideal: 1920, max: 1920 },
           height: { ideal: 1080, max: 1080 },
-          frameRate: { ideal: 10, max: 15 },
+          frameRate: format === "video" ? { ideal: Number($("videoRecordFps").value), max: Number($("videoRecordFps").value) } : { ideal: 10, max: 15 },
         },
       });
       video.srcObject = captureState.stream;
@@ -153,6 +153,7 @@ export function bindCameraActions() {
   $("studioClose").onclick = close;
 
   $("studioTake").onclick = async () => {
+    if (format === "video") return;
     if (captureState.busy || captureState.opening || !cameraReady()) {
       status("Camera not ready. Open camera first.");
       return;

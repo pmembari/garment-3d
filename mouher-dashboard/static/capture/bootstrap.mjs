@@ -14,6 +14,8 @@ import { bindSegmentation } from "./segmentation.mjs";
 import { bindSession } from "./session.mjs";
 import { bindViewport } from "./viewport.mjs";
 
+import { bindVideoReview } from "./video/review.mjs";
+
 // Register handlers in the same order as the original capture studio.
 export function startCaptureStudio() {
   window.showSceneRows = showSceneRows;
@@ -30,5 +32,6 @@ export function startCaptureStudio() {
   bindGestures();
   bindSegmentation();
   bindQuality();
+  bindVideoReview();
   bindSession();
 }

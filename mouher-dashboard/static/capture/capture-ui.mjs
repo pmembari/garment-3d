@@ -1,4 +1,4 @@
-import { $, method, simple, steps, token, video } from "./configuration.mjs";
+import { $, format, method, simple, steps, token, video } from "./configuration.mjs";
 import { updateAnnotationSteps } from "./editor-controls.mjs";
 import { resetEditor } from "./editor-state.mjs";
 import { paintAnnotation } from "./renderer.mjs";
@@ -131,7 +131,15 @@ export function buttons() {
   $("studioOpen").disabled = locked || !!captureState.stream;
   $("studioSetupNext").disabled = locked || !captureState.db;
   $("studioClose").disabled = locked || !captureState.stream;
+  $("studioTake").hidden = format === "video";
   $("studioTake").disabled = locked || !cameraReady();
+  if (format === "video") {
+    $("videoStart").disabled = locked || !cameraReady() || !captureState.db;
+    $("videoStop").disabled = !active;
+    $("videoImport").disabled = locked || !captureState.db;
+    $("videoLoadFrame").disabled = locked || s.kind !== "photo";
+    $("studioNext").disabled = locked;
+  }
   $("studioTake").textContent =
     s.kind === "setup" ? "Take test photo" : "Take photo";
   $("studioCaptureHint").textContent = locked
@@ -154,6 +162,7 @@ export function buttons() {
   $("studioStep").disabled = locked;
   $("studioExport").disabled = locked || !captureState.records.size;
   $("annotationExtract").disabled = captureState.busy || !captureState.records.size;
+  if (format === "video") $("studioNext").disabled = locked || captureState.index === steps.length - 1;
   $("studioNew").disabled = locked || !captureState.db;
   $("studioDiscard").disabled = locked || (!captureState.pending && !captureState.editBlob);
 }

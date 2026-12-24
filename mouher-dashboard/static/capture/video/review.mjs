@@ -1,0 +1,112 @@
+import { $, format, steps, token, video } from "../configuration.mjs";
+import { captureState } from "../state.mjs";
+import { buttons, cameraReady, clearPreview, eco, render, showPreview, status } from "../capture-ui.mjs";
+import { close } from "../camera-lifecycle.mjs";
+import { resetLightState } from "../lighting.mjs";
+import { drawPolygons } from "../overlay.mjs";
+import { runMobile } from "../segmentation.mjs";
+import { analyzeEdit } from "../quality.mjs";
+
+const placeholder = {id:"video_capture", kind:"video", group:"static_subject", title:"Record or import video", tip:"Record a rigid subject, then review sampled frames.", optional:true};
+
+async function post(endpoint, data, multipart=false) {
+  const headers = {"X-Control-Token":token};
+  if (!multipart) headers["Content-Type"]="application/json";
+  const response = await fetch("/api/capture/video/"+endpoint, {method:"POST",headers,body:multipart?data:JSON.stringify(data)});
+  if (!response.ok) throw Error((await response.json()).error || "Video request failed");
+  return response;
+}
+
+function applyManifest(manifest) {
+  steps.splice(0,steps.length,...(manifest.frames.length ? manifest.frames.map((f,i)=>({
+    id:f.step, kind:"photo", group:"static_subject", title:"Frame "+(i+1)+" · "+f.timestamp.toFixed(3)+" s",
+    tip:"Review foreground classes and approve only useful frames. Geometry is not verified.", optional:true
+  })) : [placeholder]));
+  const select=$("studioStep");
+  select.replaceChildren();
+  steps.forEach((s,i)=>{const option=document.createElement("option");option.value=i;option.textContent=s.title;select.append(option);});
+  captureState.index=0;
+  $("videoStatus").textContent=manifest.frames.length ? manifest.frames.length+" raw frames · source "+manifest.sourceFps.toFixed(2)+" FPS · sampling capped at "+manifest.effectiveSamplingFps.toFixed(2)+" FPS" : "Choose FPS and open camera, or import a video.";
+}
+
+async function ingest(blob,name) {
+  const data=new FormData();
+  data.append("session",captureState.session);
+  data.append("sampling",$("videoSampleFps").value);
+  data.append("video",blob,name);
+  captureState.busy=true; buttons();
+  $("videoStatus").textContent="Saving original and extracting raw frames…";
+  try {
+    const response=await post("upload",data,true);
+    applyManifest(await response.json());
+    render();
+  } catch(e) { $("videoStatus").textContent=e.message; }
+  finally { captureState.busy=false;buttons(); }
+}
+
+async function loadFrame() {
+  const s=steps[captureState.index];
+  if(captureState.busy || s.kind!=="photo")return;
+  if(captureState.editBlob && !confirm("Discard unsaved edits and load the original raw frame?"))return;
+  captureState.busy=true;buttons();
+  try {
+    if(captureState.pending?.attempt)await eco("discard",{session:captureState.session,attempt:captureState.pending.attempt});
+    close();clearPreview();
+    const response=await post("frame",{session:captureState.session,step:s.id});
+    const blob=await response.blob();
+    showPreview(blob);captureState.editBlob=blob;resetLightState(blob);
+    captureState.editZoom=null;captureState.capturedPose=null;
+    $( "studioPolygonEditor").hidden=false;
+    try{captureState.capturedScene=await window.MouherScene.photo(blob);}catch(_){}
+    drawPolygons();
+    try {await runMobile();await analyzeEdit();}
+    catch(e){status("Raw frame loaded. Edit the mask manually, then check quality: "+e.message);}
+  }catch(e){status(e.message);}
+  finally{captureState.busy=false;buttons();}
+}
+
+export function bindVideoReview() {
+  $("switchVideoMode").textContent=format==="video"?"Switch to photo capture":"Switch to video recording";
+  $("switchVideoMode").onclick=()=>{
+    if(captureState.busy || captureState.rec?.state==="recording")return;
+    const query=new URLSearchParams(location.search);
+    query.set("format",format==="video"?"photo":"video");
+    query.set("subject",$("studioSubject").value);
+    query.set("method",$("studioMethod").value);
+    query.set("detail",$("studioDetail").value);
+    close();location.search=query.toString();
+  };
+  if(format!=="video")return;
+  $("videoControls").hidden=false;
+  window.mouherRestoreVideo=async()=>applyManifest(await (await post("session",{session:captureState.session})).json());
+  $("videoRecordFps").onchange=()=>{if(captureState.stream && !captureState.rec){close();status("Reopen camera to apply FPS.");}};
+  $("videoStart").onclick=()=>{
+    if(!cameraReady() || captureState.busy)return;
+    try{
+      if(steps[0].kind!=="video")throw Error("Start a new session before recording another clip.");
+      const track=captureState.stream.getVideoTracks()[0];
+      const actual=track.getSettings().frameRate;
+      const rec=new MediaRecorder(captureState.stream);
+      captureState.rec=rec;
+      const chunks=[];
+      rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+      rec.onerror=e=>{$("videoStatus").textContent=e.error?.message||"Recording failed";};
+      rec.onstop=async()=>{
+        captureState.rec=null;
+        close();
+        const type=rec.mimeType||"video/webm";
+        const blob=new Blob(chunks,{type});
+        if(blob.size)await ingest(blob,type.includes("mp4")?"recording.mp4":"recording.webm");
+        else buttons();
+      };
+      window.MouherLivePose?.stop();window.MouherScene?.stop();
+      rec.start(500);
+      $("videoStatus").textContent="Recording · camera reports "+(actual??"unknown")+" FPS. Stop to extract frames.";
+      buttons();
+    }catch(e){$("videoStatus").textContent=e.message;}
+  };
+  $("videoStop").onclick=()=>{if(captureState.rec?.state==="recording")captureState.rec.stop();};
+  $("videoImport").onclick=()=>{const file=$("videoFile").files[0];if(file)ingest(file,file.name);else $("videoStatus").textContent="Choose a video file first.";};
+  $("videoLoadFrame").onclick=loadFrame;
+  window.addEventListener("mouher-video-step",()=>{if(!captureState.records.has(steps[captureState.index].id))loadFrame();});
+}

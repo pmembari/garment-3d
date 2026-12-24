@@ -8,7 +8,7 @@
             <option value="accessory">Bag / accessory / shoe</option>
             <option value="object">Any other object</option>
           </select></label>
-        <h3>2. How will you take photos?</h3><label><select id="studioMethod">
+        <h3>2. How will you capture?</h3><label><select id="studioMethod">
             <option value="turntable">Rotate the subject — camera stays still</option>
             <option value="orbit">Walk around the subject — subject stays still</option>
           </select></label>
@@ -18,9 +18,9 @@
               <option value="standard">Standard · 108 photos, three heights</option>
               <option value="detailed">Detailed · 216 photos, three heights</option>
             </select></label>
-        </details><select id="studioFormat" hidden>
-          <option value="photo">Photos</option>
-        </select><button id="studioStart" class="primary">Start guided scan</button><button id="studioConfigure"
+        </details><label>Capture mode <select id="studioFormat">
+          <option value="photo">Photos</option><option value="video">Video + frame review</option>
+        </select></label><button id="studioStart" class="primary">Start guided scan</button><button id="studioConfigure"
           hidden>Apply</button>
       </section>
       <div id="studioWorkflow">
@@ -44,6 +44,8 @@
         </div><button id="studioSetupNext" class="primary" hidden>Ready — continue</button>
         <section id="studioCameraArea">
           <h3>Camera</h3>
+          <div class="actions"><button id="switchVideoMode" type="button">Switch to video recording</button></div>
+          {% include "capture/video_controls.html" %}
           <div id="studioStandby" class="tip">Camera standby — open the camera to frame or recapture this step.
             Lightweight pose guidance for supported head views; no live segmentation.</div>
           <div class="actions"><button id="studioOpen" class="primary" disabled>Open camera / recapture</button><button

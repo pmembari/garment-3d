@@ -1,0 +1,97 @@
+"""Local video ingest and raw-frame storage; never auto-approve frames."""
+import json
+import math
+import shutil
+import tempfile
+from pathlib import Path
+import cv2
+from flask import request, jsonify, send_file
+
+MAX_BYTES = 250 * 1024 * 1024
+MAX_FRAMES = 999
+
+
+def extract_video(source, directory, sampling):
+    cap = cv2.VideoCapture(str(source))
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS))
+        if not cap.isOpened() or not math.isfinite(fps) or fps <= 0 or fps > 240:
+            raise ValueError("Video cannot be decoded or source FPS is unavailable")
+        effective = min(float(sampling), fps)
+        frames = []
+        index = 0
+        next_time = 0.0
+        directory.mkdir()
+        while True:
+            ok, image = cap.read()
+            if not ok:
+                break
+            timestamp = index / fps
+            if timestamp + 1e-8 >= next_time:
+                if len(frames) >= MAX_FRAMES:
+                    raise ValueError("Too many sampled frames; shorten clip or reduce sampling FPS")
+                step = f"middle_photo_{len(frames):03d}"
+                if not cv2.imwrite(str(directory / (step + ".jpg")), image, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+                    raise ValueError("Could not save raw frame")
+                frames.append(dict(step=step, sourceIndex=index, timestamp=timestamp))
+                next_time = len(frames) / effective
+            index += 1
+        if not frames:
+            raise ValueError("No decodable video frames")
+        return dict(sourceFps=fps, requestedSamplingFps=sampling, effectiveSamplingFps=effective,
+                    decodedFrames=index, frames=frames, timestampBasis="nominal_source_fps")
+    finally:
+        cap.release()
+
+
+def register(app, eco_path):
+    @app.post("/api/capture/video/upload")
+    def video_upload():
+        try:
+            if request.content_length is None or request.content_length > MAX_BYTES:
+                return jsonify(error="Video exceeds 250 MiB request limit"), 413
+            root = eco_path(request.form.get("session"))
+            sampling = int(request.form.get("sampling", "30"))
+            if sampling not in (1, 5, 15, 30, 60):
+                raise ValueError("Invalid sampling FPS")
+            item = request.files["video"]
+            suffix = Path(item.filename or "").suffix.lower()
+            if suffix not in (".webm", ".mp4", ".mov", ".m4v", ".avi"):
+                raise ValueError("Unsupported video extension")
+            root.mkdir(parents=True, exist_ok=True)
+            if (root / "video").exists() or (root / "metadata").exists():
+                raise ValueError("Start a new video session to preserve existing frames")
+            with tempfile.TemporaryDirectory(dir=root) as temp:
+                staging = Path(temp) / "video"
+                staging.mkdir()
+                original = staging / ("original" + suffix)
+                item.save(original)
+                manifest = extract_video(original, staging / "frames", sampling)
+                manifest["original"] = original.name
+                (staging / "manifest.json").write_text(json.dumps(manifest, indent=2))
+                staging.rename(root / "video")
+            return jsonify(manifest)
+        except (ValueError, OSError, KeyError) as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/api/capture/video/session")
+    def video_session():
+        try:
+            root = eco_path((request.get_json() or {}).get("session"))
+            path = root / "video" / "manifest.json"
+            return jsonify(json.loads(path.read_text()) if path.is_file() else {"frames": []})
+        except (ValueError, OSError) as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/api/capture/video/frame")
+    def video_frame():
+        try:
+            data = request.get_json() or {}
+            root = eco_path(data.get("session"))
+            manifest = json.loads((root / "video" / "manifest.json").read_text())
+            step = data.get("step")
+            if step not in {row["step"] for row in manifest["frames"]}:
+                raise ValueError("Unknown raw frame")
+            return send_file(root / "video" / "frames" / (step + ".jpg"), mimetype="image/jpeg")
+        except (ValueError, OSError) as exc:
+            return jsonify(error=str(exc)), 400

@@ -266,6 +266,8 @@ from dashboard_capture_qa import annotation_regions, capture_subject_quality
 from dashboard_capture_accept import eco_accept
 from dashboard_capture_review import eco_review, eco_extract, eco_approve_review, eco_discard, eco_session, eco_manifest, capture_datasets
 from dashboard_video import capture_files, capture_worker, capture_start, capture_status
+from backend.routes.video_recording import register as register_video
+register_video(app, eco_path)
 
 @app.post("/api/jobs")
 def job_launch():

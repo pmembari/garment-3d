@@ -126,6 +126,12 @@ def head_mask(mask, semantic):
 
 
 def evaluate(root, step, image, mask, semantic=None):
+    # Dense video sampling is for annotation; not evidence of 3D geometry.
+    raw = root / "video" / "frames" / (step + ".jpg")
+    if (root / "video" / "manifest.json").is_file() and raw.is_file():
+        return dict(version=1, stage="video_annotation", references=[], passed=False,
+                    duplicate_suspected=False, three_view_tracks=None,
+                    guidance="Video frame: geometry not verified; manual annotation approval required.")
     current = features(image, head_mask(mask, semantic))
     rows = prior_steps(root, step)
     report = dict(
