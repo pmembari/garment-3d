@@ -524,6 +524,10 @@ def eco_accept():
                 old=json.loads(old_path.read_text()) if old_path.exists() else None
                 record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':d.get('manualApproved') is True,'autoApproved':d.get('autoApproved') is True}
                 record['maskLayers']={name:step+'.'+name+'.png' for name in ('semantic','ignore','trimap','alpha') if (folder/(name+'.png')).is_file()}
+                pose=d.get('estimatedPose')
+                if isinstance(pose,dict) and pose.get('profile') in ('relaxed','balanced','precision') and all(type(pose.get(k)) in (int,float) and -180<=pose[k]<=180 for k in ('yaw','pitch','roll')):
+                    record['estimatedPose']={k:pose[k] for k in ('yaw','pitch','roll','profile')}
+                    record['estimatedPose']['source']='browser_face_landmarker'
                 record=paths_for(record)
                 # Stage a candidate using a temporary copy of metadata and hard links.
                 # Validate the two dependent views before touching the accepted files.

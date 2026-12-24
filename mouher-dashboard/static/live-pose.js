@@ -15,7 +15,14 @@ function target(step,subject,method){
  if(Math.abs(yaw)>65)return null;
  return {yaw,pitch:step.height==='Upper'?-20:step.height==='Lower'?20:0};
 }
-function matches(p,t){return !!p&&!!t&&Math.abs(wrap(p.yaw-t.yaw))<=4&&Math.abs(p.pitch-t.pitch)<=7&&Math.abs(p.roll)<=8;}
+const profiles={relaxed:{yaw:10,pitch:15,roll:15,hold:500,countdown:1},balanced:{yaw:7,pitch:10,roll:10,hold:700,countdown:2},precision:{yaw:4,pitch:7,roll:8,hold:1000,countdown:3}};
+function limits(name){return profiles[name]||profiles.precision;}
+function coverage(p,t,previous,spacing){
+ if(!p||!previous||!Number.isFinite(previous.yaw)||!Number.isFinite(spacing))return true;
+ const gap=wrap(previous.yaw-p.yaw);
+ return gap>=Math.max(3,spacing*.4)&&gap<=spacing*1.8;
+}
+function matches(p,t,c=profiles.precision){return !!p&&!!t&&Math.abs(wrap(p.yaw-t.yaw))<=c.yaw&&Math.abs(p.pitch-t.pitch)<=c.pitch&&Math.abs(p.roll)<=c.roll;}
 function sampleQuality(ctx,w,h,landmarks,roi){
  if(!landmarks?.length)return {ok:false,message:'Face not visible'};
  const valid=landmarks.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
@@ -41,22 +48,23 @@ function lostInstruction(t,last=null){
  if(last&&Math.abs(wrap(last.yaw-t.yaw))<=8)return 'Hold your current position. Tracking lost.';
  return Math.abs(t.yaw)>=40?'Maintain the requested side angle. Tracking lost.':'Keep your head turned. Tracking lost.';
 }
-function instruction(p,t,q,ready,last=null){
+function instruction(p,t,q,ready,last=null,c=profiles.precision,previous=null,spacing=15){
  if(!p)return lostInstruction(t,last);
  if(!q.ok)return q.message;
  const yaw=wrap(t.yaw-p.yaw),pitch=t.pitch-p.pitch;
- if(Math.abs(yaw)>4)return (yaw>0?'Turn left':'Turn right')+(Math.abs(yaw)<12?', a little more':'');
- if(Math.abs(pitch)>7)return pitch>0?'Chin up':'Chin down';
- if(Math.abs(p.roll)>8)return 'Straighten your head';
+ if(Math.abs(yaw)>c.yaw)return (yaw>0?'Turn left':'Turn right')+(Math.abs(yaw)<12?', a little more':'');
+ if(!coverage(p,t,previous,spacing))return wrap(previous.yaw-p.yaw)<spacing*.4?'Continue turning to the next view':'Turn slightly back toward the previous view';
+ if(Math.abs(pitch)>c.pitch)return pitch>0?'Chin up':'Chin down';
+ if(Math.abs(p.roll)>c.roll)return 'Straighten your head';
  return ready?'Perfect. Hold still.':'Hold still';
 }
-function gate(){let since=null,last=null,ready=false;return {reset(){since=last=null;ready=false;},update(p,t,now){
- const stable=matches(p,t)&&(!last||now-last.time<=400&&Math.abs(wrap(p.yaw-last.pose.yaw))<=3&&Math.abs(p.pitch-last.pose.pitch)<=3);
+function gate(){let since=null,last=null,ready=false;return {reset(){since=last=null;ready=false;},update(p,t,now,c={...profiles.precision,hold:700},previous=null,spacing=15){
+ const stable=matches(p,t,c)&&coverage(p,t,previous,spacing)&&(!last||now-last.time<=400&&Math.abs(wrap(p.yaw-last.pose.yaw))<=3&&Math.abs(p.pitch-last.pose.pitch)<=3);
  if(!stable){since=null;ready=false;}else if(since===null)since=now;
  last=p?{pose:p,time:now}:null;
- const next=since!==null&&now-since>=700,entered=next&&!ready;ready=next;return {ready,entered};
+ const next=since!==null&&now-since>=c.hold,entered=next&&!ready;ready=next;return {ready,entered};
  }};}
-if(typeof module!=='undefined'&&module.exports){module.exports={angles,target,matches,gate,instruction,lostInstruction};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={angles,target,matches,gate,instruction,lostInstruction,limits,coverage};return;}
 const local='/static/vendor/mediapipe-0.10.21';
 let generation=0,timer=null,model=null,audio=null,loading=null;
 function unlock(){try{const A=root.AudioContext||root.webkitAudioContext;if(A){audio=audio||new A();audio.resume().catch(()=>{});}}catch{}}
@@ -64,7 +72,7 @@ function beep(){if(!audio||audio.state!=='running')return;for(const [i,hz] of [6
 let spoken='',spokenAt=-Infinity;
 function speak(message,force=false){if(!root.speechSynthesis||!root.SpeechSynthesisUtterance)return;const now=performance.now();if(!force&&(now-spokenAt<1700||(spoken===message&&now-spokenAt<3500)))return;root.speechSynthesis.cancel();const u=new root.SpeechSynthesisUtterance(message);u.lang='en-US';u.rate=.95;root.speechSynthesis.speak(u);spoken=message;spokenAt=now;}
 function stop(){root.speechSynthesis?.cancel();spoken='';spokenAt=-Infinity;generation++;clearTimeout(timer);timer=null;if(model){model.close();model=null;}}
-async function start({video,step,subject,method,report,sound,auto,capture,roi,voice=()=>false}){
+async function start({video,step,subject,method,report,sound,auto,capture,roi,voice=()=>false,profile=()=> 'relaxed',previous=null,spacing=15}){
  stop();const id=generation,t=target(step,subject,method);
  if(!t){const a=Math.abs(wrap(Number(step.angle)));const message=(a>=150?'Keep facing away from the camera.':a>=65?'Maintain the requested side or rear angle.':'Follow the requested view.')+' Automatic angle verification unavailable. Manual capture required.';report({message});if(voice())speak(message,true);return;}
  report({message:'Loading local face pose model…',target:t});
@@ -75,7 +83,7 @@ async function start({video,step,subject,method,report,sound,auto,capture,roi,vo
  detector=await vision.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:local+'/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,minFaceDetectionConfidence:.6,minFacePresenceConfidence:.6,minTrackingConfidence:.6,outputFacialTransformationMatrixes:true});
  if(id!==generation){detector.close();return;}model=detector;
  }catch(e){if(id===generation)report({message:'Pose model unavailable: '+e.message+' — manual capture available.'});return;}
- const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),g=gate();let lastFrame=-1,fired=false,countStart=null,lastCount=null,lastValid=null,lastValidAt=-Infinity;
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),g=gate();let lastFrame=-1,fired=false,countStart=null,lastCount=null,lastValid=null,lastValidAt=-Infinity,lastProfile=null;
  function tick(){
   if(id!==generation)return;
   if(!video.srcObject||video.paused||video.readyState<2||document.hidden){g.reset();countStart=null;lastCount=null;lastValid=null;timer=setTimeout(tick,160);return;}
@@ -83,20 +91,21 @@ async function start({video,step,subject,method,report,sound,auto,capture,roi,vo
   try{
    const scale=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));ctx.drawImage(video,0,0,canvas.width,canvas.height);
    const now=performance.now(),r=detector.detectForVideo(canvas,now),p=angles(r.facialTransformationMatrixes?.[0]?.data);
-   const quality=sampleQuality(ctx,canvas.width,canvas.height,r.faceLandmarks?.[0],roi?.());const state=g.update(quality.ok?p:null,t,now);
+   const name=profile(),c=limits(name);if(name!==lastProfile){g.reset();countStart=null;lastCount=null;lastProfile=name;}
+   const quality=sampleQuality(ctx,canvas.width,canvas.height,r.faceLandmarks?.[0],roi?.());const state=g.update(quality.ok?p:null,t,now,c,previous,spacing);
    if(p){lastValid=p;lastValidAt=now;}
    const remembered=now-lastValidAt<=2500?lastValid:null;
-   let message=instruction(p,t,quality,state.ready,remembered);
+   let message=instruction(p,t,quality,state.ready,remembered,c,previous,spacing);
    if(!state.ready||!auto()){if(countStart!==null&&voice())speak('Countdown cancelled. '+message,true);countStart=null;lastCount=null;}
    if(state.entered&&sound())beep();
    if(state.ready&&auto()&&!fired){
     if(countStart===null)countStart=now;
-    const remaining=Math.max(0,3-Math.floor((now-countStart)/1000));
+    const remaining=Math.max(0,c.countdown-Math.floor((now-countStart)/1000));
     if(remaining!==lastCount){lastCount=remaining;if(voice())speak(remaining?String(remaining):'Capturing',true);}
     message=remaining?'Hold still · '+remaining:'Capturing';
-    if(remaining===0){fired=true;capture();return;}
+    if(remaining===0){fired=true;capture({...p,profile:name,source:'browser_face_landmarker'});return;}
    }else if(voice())speak(message,state.entered);
-   report({pose:p,lastPose:p?null:remembered,target:t,ready:state.ready,message});
+   report({pose:p,lastPose:p?null:remembered,target:t,limits:c,ready:state.ready,message});
   }catch(e){report({message:'Pose tracking stopped: '+e.message+' — manual capture available.'});stop();return;}
   timer=setTimeout(tick,160);
  }
