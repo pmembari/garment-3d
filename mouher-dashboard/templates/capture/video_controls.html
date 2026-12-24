@@ -8,7 +8,8 @@
   <p id="videoPreviousSession" role="status"></p>
   <div class="actions"><button id="videoStart" type="button" class="primary" disabled>Start recording</button><button id="videoStop" type="button" disabled>Stop recording</button></div>
   <label>Or import a video <input id="videoFile" type="file" accept="video/*"></label>
-  <button id="videoImport" type="button" disabled>Extract raw frames</button>
+  <button id="videoImport" type="button" disabled>Open video</button>
+  {% include "capture/video_editor.html" %}
   <label>Frame approval <select id="videoApproval"><option value="manual">Manual review</option><option value="automatic">Automatic (clean QA only)</option><option value="hybrid" selected>Hybrid (review warnings)</option></select></label>
   <label><input id="videoAutoBatch" type="checkbox" checked> Automatically process frames after extraction</label>
   <div class="actions"><button id="videoBatchStart" type="button" disabled>Process / resume remaining frames</button><button id="videoBatchStop" type="button" disabled>Stop processing</button></div>

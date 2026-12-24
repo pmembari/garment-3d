@@ -25,7 +25,7 @@ def parse_sampling(value):
     return fps
 
 
-def extract_video(source, directory, sampling):
+def extract_video(source, directory, sampling, expected_size=FULL_HD):
     sampling = parse_sampling(sampling)
     cap = cv2.VideoCapture(str(source))
     try:
@@ -42,8 +42,8 @@ def extract_video(source, directory, sampling):
             if not ok:
                 break
             height, width = image.shape[:2]
-            if (width, height) != FULL_HD:
-                raise ValueError(f"Full HD required: decoded frame {index} is {width}x{height}, expected 1920x1080. No resizing is performed.")
+            if (width, height) != expected_size:
+                raise ValueError(f"Full HD required: decoded frame {index} is {width}x{height}, expected {expected_size[0]}x{expected_size[1]}. No resizing is performed.")
             timestamp = index / fps
             if timestamp + 1e-8 >= next_time:
                 if len(frames) >= MAX_FRAMES:
@@ -56,13 +56,16 @@ def extract_video(source, directory, sampling):
             index += 1
         if not frames:
             raise ValueError("No decodable video frames")
-        return dict(width=FULL_HD[0], height=FULL_HD[1], sourceFps=fps, requestedSamplingFps=sampling, effectiveSamplingFps=effective,
+        return dict(width=expected_size[0], height=expected_size[1], sourceFps=fps, requestedSamplingFps=sampling, effectiveSamplingFps=effective,
                     decodedFrames=index, frames=frames, timestampBasis="nominal_source_fps")
     finally:
         cap.release()
 
 
 def register(app, eco_path):
+    from backend.routes.video_editing import register_editor
+    register_editor(app, eco_path, extract_video, parse_sampling)
+
     @app.post("/api/capture/video/upload")
     def video_upload():
         try:
@@ -110,8 +113,12 @@ def register(app, eco_path):
                 staging = Path(temp) / "video"
                 staging.mkdir()
                 shutil.copy2(source_dir / original, staging / original)
-                manifest = extract_video(staging / original, staging / "frames", sampling)
+                edited = old.get("editProject")
+                size = (old["width"], old["height"]) if edited else FULL_HD
+                manifest = extract_video(staging / original, staging / "frames", sampling, size)
                 manifest.update(original=original, parentSession=source_root.name)
+                if edited:
+                    manifest["editProject"] = edited
                 (staging / "manifest.json").write_text(json.dumps(manifest, indent=2))
                 staging.rename(new_root / "video")
             return jsonify(session=session, manifest=manifest)

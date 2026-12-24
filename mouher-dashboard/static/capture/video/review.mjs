@@ -6,6 +6,7 @@ import { resetLightState } from "../lighting.mjs";
 import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
+import { bindEditor, openEditor } from "./editor.mjs";
 import { recordingBitrate, videoCameraError } from "./resolution.mjs";
 import { recordingIndicator } from "./recording-indicator.mjs";
 import { bindBatch, processBatch, updateBatchControls } from "./batch.mjs";
@@ -46,25 +47,27 @@ function applyManifest(manifest) {
   $("videoStatus").textContent=manifest.frames.length ? manifest.frames.length+" raw frames · "+(manifest.width && manifest.height ? manifest.width+"×"+manifest.height : "legacy resolution not verified")+" · source "+manifest.sourceFps.toFixed(2)+" FPS · requested sampling "+(manifest.requestedSamplingFps ?? manifest.effectiveSamplingFps)+" FPS · target "+manifest.effectiveSamplingFps.toFixed(2)+" FPS" : "Choose FPS and open camera, or import a video.";
 }
 
-async function ingest(blob,name) {
+async function ingest(blob,name, project=null) {
   let sampling;
   try { sampling = samplingValue(); } catch(e) { $("videoStatus").textContent=e.message; return; }
   const data=new FormData();
   data.append("session",captureState.session);
   data.append("sampling",String(sampling));
   data.append("video",blob,name);
+  if(project) data.append("project",JSON.stringify(project));
   captureState.busy=true; buttons();
   $("videoWorking").hidden=false;
   $("videoStatus").textContent="Saving original and extracting raw frames…";
   let extracted=false;
   try {
-    const response=await post("upload",data,true);
+    const response=await post(project?"edit-upload":"upload",data,true);
     applyManifest(await response.json());
     extracted=true;
     render();
   } catch(e) { $("videoStatus").textContent=e.message; }
   finally { $("videoWorking").hidden=true;captureState.busy=false;buttons(); }
   if(extracted && $("videoAutoBatch").checked) await processBatch(prepareFrame);
+  return extracted;
 }
 
 async function loadFrame() {
@@ -134,6 +137,8 @@ export function bindVideoReview() {
   if(format!=="video")return;
   $("videoControls").hidden=false;
   bindBatch(prepareFrame);
+  bindEditor(async (blob,name,project)=>ingest(blob,name,project));
+  const receive = (blob,name) => openEditor(blob,name);
   $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};
   $("videoResample").onclick=resample;
 
@@ -162,7 +167,7 @@ export function bindVideoReview() {
         close();
         const type=rec.mimeType||"video/webm";
         const blob=new Blob(chunks,{type});
-        if(blob.size)await ingest(blob,type.includes("mp4")?"recording.mp4":"recording.webm");
+        if(blob.size)receive(blob,type.includes("mp4")?"recording.mp4":"recording.webm");
         else buttons();
       };
       window.MouherLivePose?.stop();window.MouherScene?.stop();
@@ -172,7 +177,7 @@ export function bindVideoReview() {
     }catch(e){captureState.rec=null;$("videoStatus").textContent=e.message;buttons();}
   };
   $("videoStop").onclick=()=>{if(captureState.rec?.state==="recording")captureState.rec.stop();};
-  $("videoImport").onclick=()=>{const file=$("videoFile").files[0];if(file)ingest(file,file.name);else $("videoStatus").textContent="Choose a video file first.";};
+  $("videoImport").onclick=()=>{const file=$("videoFile").files[0];if(file)receive(file,file.name);else $("videoStatus").textContent="Choose a video file first.";};
   $("videoLoadFrame").onclick=loadFrame;
   window.addEventListener("mouher-video-step",()=>{if(!captureState.records.has(steps[captureState.index].id))loadFrame();});
 }

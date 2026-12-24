@@ -137,7 +137,7 @@ export function buttons() {
   $("studioTake").hidden = format === "video";
   $("studioTake").disabled = locked || !cameraReady();
   if (format === "video") {
-    $("videoStart").disabled = locked || !cameraReady() || !captureState.db || s.kind !== "video";
+    $("videoStart").disabled = locked || captureState.videoEditorOpen || !cameraReady() || !captureState.db || s.kind !== "video";
     $("videoStop").disabled = !active;
     $("videoRecordFps").disabled = locked;
     $("videoSampleFps").disabled = locked;
@@ -147,7 +147,8 @@ export function buttons() {
     $("videoAutoBatch").disabled = locked;
     $("videoBatchStart").disabled = locked || !captureState.db || s.kind !== "photo";
     $("videoBatchStop").disabled = !captureState.videoBatchRunning;
-    $("videoImport").disabled = locked || !captureState.db;
+    $("videoImport").disabled = locked || captureState.videoEditorOpen || !captureState.db || s.kind !== "video";
+    $("studioNew").disabled = locked || captureState.videoEditorOpen || !captureState.db;
     $("videoLoadFrame").disabled = locked || s.kind !== "photo";
     $("studioNext").disabled = locked;
   }
@@ -175,7 +176,7 @@ export function buttons() {
   $("studioExport").disabled = locked || !captureState.records.size;
   $("annotationExtract").disabled = captureState.busy || !captureState.records.size;
   if (format === "video") $("studioNext").disabled = locked || captureState.index === steps.length - 1;
-  $("studioNew").disabled = locked || !captureState.db;
+  $("studioNew").disabled = locked || captureState.videoEditorOpen || !captureState.db;
   $("studioDiscard").disabled = locked || (!captureState.pending && !captureState.editBlob);
 }
 
