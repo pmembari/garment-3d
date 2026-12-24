@@ -6,6 +6,8 @@ import numpy as np
 import cv2
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"mouher-dashboard"))
+from backend import install
+install()
 import studio
 
 class StudioTests(unittest.TestCase):

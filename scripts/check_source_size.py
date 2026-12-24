@@ -11,6 +11,9 @@ LIMIT = 500
 
 def main():
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+    root_entries = {name.split("/")[1] for name in tracked.decode("utf-8").split("\0") if name.startswith("mouher-dashboard/")}
+    root_violation = len(root_entries) > 10
+    print(f"Dashboard root: {len(root_entries)} tracked entries (maximum 10).")
     violations = []
     checked = 0
     for name in tracked.decode("utf-8").split("\0"):
@@ -29,7 +32,7 @@ def main():
     for lines, name in sorted(violations, reverse=True):
         print(f"{lines:5d}  {name}")
     print(f"Checked {checked} files; {len(violations)} exceed {LIMIT} lines.")
-    return int(bool(violations))
+    return int(bool(violations) or root_violation)
 
 
 if __name__ == "__main__":

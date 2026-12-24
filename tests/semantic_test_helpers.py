@@ -11,6 +11,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1] / "mouher-dashboard"
 sys.path.insert(0, str(ROOT))
+from backend import install
+install()
 
 import annotation_model as annotations
 import app as appmod

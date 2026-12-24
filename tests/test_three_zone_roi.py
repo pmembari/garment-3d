@@ -5,6 +5,8 @@ import cv2
 import numpy as np
 import base64
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"mouher-dashboard"))
+from backend import install
+install()
 from subject_quality import analyze
 
 class ThreeZoneTests(unittest.TestCase):

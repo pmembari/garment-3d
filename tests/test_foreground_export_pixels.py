@@ -4,6 +4,8 @@ from pathlib import Path
 import unittest
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mouher-dashboard"))
+from backend import install
+install()
 from capture_export import foreground_pixels, _output_options
 
 class ForegroundExportTests(unittest.TestCase):

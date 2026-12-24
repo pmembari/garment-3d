@@ -14,7 +14,7 @@ from dataset_storage import (
 bp = Blueprint("studio", __name__)
 HOME = Path.home() / "mouher" / "studio"
 CAPTURES = Path.home() / "mouher" / "captures" / "eco"
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 LOCK = threading.RLock()
 RUNNING = {}
 ID = re.compile(r"[0-9a-f]{32}")

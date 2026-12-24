@@ -3,6 +3,8 @@ import unittest
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"mouher-dashboard"))
+from backend import install
+install()
 from subject_quality import exposure_quality
 
 class ExposureTests(unittest.TestCase):

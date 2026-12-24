@@ -4,6 +4,8 @@ import unittest
 import json
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"mouher-dashboard"))
+from backend import install
+install()
 from dataset_storage import migrate,records,frame_id,record_path,summary
 class DatasetStorageTests(unittest.TestCase):
     def test_migration_preserves_bytes_and_is_idempotent(self):

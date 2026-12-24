@@ -1,3 +1,7 @@
+from backend import install
+
+install()
+
 import base64, json, os, re, secrets, subprocess, threading, time, shutil, sys
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
