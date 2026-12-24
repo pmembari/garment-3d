@@ -53,8 +53,9 @@ def prior_steps(root,step):
         return order[h],int(i)
     current=key(step)
     rows=[]
-    for p in root.glob("*_photo_*.json"):
-        row=json.loads(p.read_text())
+    from dataset_storage import records
+    for row in records(root):
+        if row.get("kind")!="photo":continue
         if row.get("state")=="accepted" and key(row["step"])<current:
             rows.append(row)
     return sorted(rows,key=lambda r:key(r["step"]))[-2:]

@@ -410,6 +410,8 @@ def capture_page():
     return render_template('capture.html',token=token)
 
 capture_qa_lock=threading.Lock()
+from dataset_storage import records as dataset_records, record_path, paths_for, write_record, copy as dataset_copy, migrate as migrate_dataset, summary as dataset_summary
+
 def eco_path(session):
     if not isinstance(session,str) or not re.fullmatch(r'[a-f0-9-]{36}',session):
         raise ValueError('Invalid session')
@@ -451,6 +453,7 @@ def capture_subject_quality():
             return jsonify(analyze(image,box))
         import base64
         root=eco_path(request.form['session'])
+        migrate_dataset(root)
         attempt=secrets.token_hex(16)
         q=analyze(image,box,compact=True,regions=json.loads(request.form.get('regions','[]')),manual=request.form.get('manual')=='1',seed=json.loads(request.form.get('seed','null')),prompts=json.loads(request.form.get('prompts','[]')),strokes=json.loads(request.form.get('strokes','[]')),selected=json.loads(request.form.get('selected','null')),mobile_mask=request.files['mobile_mask'].read() if 'mobile_mask' in request.files else None,mobile_model=request.form.get('mobile_model'),mobile_roi=json.loads(request.form.get('mobile_roi','null')),semantic_raw=request.files['semantic_mask'].read() if 'semantic_mask' in request.files else None,mobile_classes=json.loads(request.form.get('mobile_classes','null')),capture_target=request.form.get('capture_target'))
         sidecars=q.pop('sidecars',{})
@@ -492,6 +495,7 @@ def eco_accept():
         if not re.fullmatch(r'[a-z0-9_]{1,60}',step):raise ValueError('Invalid step')
         root.mkdir(parents=True,exist_ok=True)
         with capture_qa_lock:
+            migrate_dataset(root)
             if step in ('calibration','environment'):
                 record={'step':step,'state':'accepted','kind':'setup'}
             else:
@@ -514,10 +518,11 @@ def eco_accept():
                 if q.get('warnings') and d.get('warningsApproved') is not True:
                     raise ValueError('Explicit warning approval required')
                 q['warningsApproved']=bool(q.get('warnings') and d.get('warningsApproved'))
-                old_path=root/(step+'.json')
+                old_path=record_path(root,step)
                 old=json.loads(old_path.read_text()) if old_path.exists() else None
                 record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':True}
                 record['maskLayers']={name:step+'.'+name+'.png' for name in ('semantic','ignore','trimap','alpha') if (folder/(name+'.png')).is_file()}
+                record=paths_for(record)
                 # Stage a candidate using a temporary copy of metadata and hard links.
                 # Validate the two dependent views before touching the accepted files.
                 import tempfile
@@ -528,15 +533,16 @@ def eco_accept():
                 updates=[]
                 with tempfile.TemporaryDirectory(dir=root) as td:
                     stage=Path(td)
-                    rows=[json.loads(p.read_text()) for p in root.glob('*_photo_*.json')]
+                    rows=[r for r in dataset_records(root) if r.get('kind')=='photo']
                     for r in rows:
                         if r['step']==step:continue
                         for name in (r['file'],r['mask']):
+                            (stage/name).parent.mkdir(parents=True,exist_ok=True)
                             (stage/name).hardlink_to(root/name)
-                        (stage/(r['step']+'.json')).write_text(json.dumps(r))
-                    shutil.copyfile(folder/'original.jpg',stage/record['file'])
-                    shutil.copyfile(folder/'mask.png',stage/record['mask'])
-                    (stage/(step+'.json')).write_text(json.dumps(record))
+                        write_record(stage,r)
+                    dataset_copy(folder/'original.jpg',stage/record['file'])
+                    dataset_copy(folder/'mask.png',stage/record['mask'])
+                    write_record(stage,record)
                     following=sorted((r for r in rows if key(r['step'])>key(step)),key=lambda r:key(r['step']))[:2]
                     for r in following:
                         g=evaluate(stage,r['step'],(stage/r['file']).read_bytes(),(stage/r['mask']).read_bytes())
@@ -547,17 +553,17 @@ def eco_accept():
                 if old:
                     backup=root/'history'/step/attempt
                     backup.mkdir(parents=True,exist_ok=False)
-                    for name in (old['file'],old['mask'],step+'.json',*old.get('maskLayers',{}).values()):
-                        shutil.copyfile(root/name,backup/name)
-                shutil.copyfile(folder/'original.jpg',root/record['file'])
-                shutil.copyfile(folder/'mask.png',root/record['mask'])
+                    for name in (old['file'],old['mask'],str(old_path.relative_to(root)),*old.get('maskLayers',{}).values()):
+                        dataset_copy(root/name,backup/name)
+                dataset_copy(folder/'original.jpg',root/record['file'])
+                dataset_copy(folder/'mask.png',root/record['mask'])
                 for name,dest in record['maskLayers'].items():
-                    shutil.copyfile(folder/(name+'.png'),root/dest)
+                    dataset_copy(folder/(name+'.png'),root/dest)
                 for r in updates:
-                    (root/(r['step']+'.json')).write_text(json.dumps(r))
+                    write_record(root,r)
                 shutil.rmtree(folder)
                 (root/'manifest.json').unlink(missing_ok=True)
-            (root/(step+'.json')).write_text(json.dumps(record))
+            write_record(root,record)
         return jsonify(record=record,path=str(root))
     except Exception as e:return jsonify(error=str(e)),400
 
@@ -571,7 +577,8 @@ def eco_review():
         if not re.fullmatch(r'(middle|upper|lower)_photo_[0-9]{3}',step):
             raise ValueError('Invalid photo step')
         with capture_qa_lock:
-            row=json.loads((root/(step+'.json')).read_text())
+            migrate_dataset(root)
+            row=json.loads(record_path(root,step).read_text())
             return jsonify(record=row,image=base64.b64encode((root/row['file']).read_bytes()).decode('ascii'),mask=base64.b64encode((root/row['mask']).read_bytes()).decode('ascii'))
     except Exception as e:return jsonify(error=str(e)),400
 
@@ -592,7 +599,9 @@ def eco_discard():
 def eco_session():
     try:
         root=eco_path((request.get_json() or {}).get('session'))
-        return jsonify(records=[json.loads(p.read_text()) for p in root.glob('*.json') if p.name!='manifest.json'],path=str(root))
+        with capture_qa_lock:
+            migrate_dataset(root)
+            return jsonify(records=dataset_records(root),path=str(root))
     except Exception as e:return jsonify(error=str(e)),400
 
 @app.post('/api/capture/eco/manifest')
@@ -601,11 +610,19 @@ def eco_manifest():
     try:
         root=eco_path(d.get('session'))
         root.mkdir(parents=True,exist_ok=True)
-        records=[json.loads(p.read_text()) for p in root.glob('*.json') if p.name!='manifest.json']
-        d['steps']=records
-        (root/'manifest.json').write_text(json.dumps(d,indent=2))
+        with capture_qa_lock:
+            migrate_dataset(root)
+            d['steps']=dataset_records(root)
+            d['storageVersion']=2
+            (root/'manifest.json').write_text(json.dumps(d,indent=2))
         return jsonify(path=str(root/'manifest.json'))
     except Exception as e:return jsonify(error=str(e)),400
+
+@app.get('/api/capture/datasets')
+def capture_datasets():
+    base=Path.home()/'mouher/captures/eco'
+    with capture_qa_lock:
+        return jsonify(datasets=[dataset_summary(p) for p in sorted(base.glob('*')) if p.is_dir() and not p.is_symlink() and re.fullmatch(r'[a-f0-9-]{36}',p.name)])
 
 @app.post('/api/capture/files')
 def capture_files():
