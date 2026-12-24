@@ -528,6 +528,8 @@ def eco_accept():
                 if isinstance(pose,dict) and pose.get('profile') in ('relaxed','balanced','precision') and all(type(pose.get(k)) in (int,float) and -180<=pose[k]<=180 for k in ('yaw','pitch','roll')):
                     record['estimatedPose']={k:pose[k] for k in ('yaw','pitch','roll','profile')}
                     record['estimatedPose']['source']='browser_face_landmarker'
+                if isinstance(pose,dict) and pose.get('source')=='calibrated_turntable_pointer' and type(pose.get('yaw')) in (int,float) and -180<=pose['yaw']<=180 and pose.get('profile') in ('relaxed','balanced','precision'):
+                    record['estimatedPose']={'yaw':pose['yaw'],'pitch':None,'roll':None,'profile':pose['profile'],'source':'calibrated_turntable_pointer'}
                 record=paths_for(record)
                 # Stage a candidate using a temporary copy of metadata and hard links.
                 # Validate the two dependent views before touching the accepted files.

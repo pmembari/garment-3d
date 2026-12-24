@@ -1,0 +1,4 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {marker,orientation,state}=require('../mouher-dashboard/static/orientation.js');
+test('red blue pointer detects opposite directions',()=>{const w=100,h=100,d=new Uint8ClampedArray(w*h*4);for(const [x,y,k] of [[20,50,0],[80,50,2]])for(let v=-3;v<=3;v++)for(let u=-3;u<=3;u++)d[((y+v)*w+x+u)*4+k]=255;const m=marker(d,w,h);assert.ok(m);assert.equal(orientation(m,m),0);assert.equal(Math.abs(orientation({dx:-m.dx,dy:-m.dy},m)),180);assert.equal(marker(new Uint8ClampedArray(d.length),w,h),null);});
+test('lost pointer resets stable gate',()=>{const g=state();assert.equal(g.update(180,180,10,0,500),false);assert.equal(g.update(-180,180,10,300,500),false);assert.equal(g.update(180,180,10,600,500),true);assert.equal(g.update(null,180,10,700,500),false);});
