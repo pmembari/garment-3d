@@ -1,0 +1,361 @@
+"""Local extraction of selected foregrounds and tightly cropped captures.
+
+The guided capture stores full-frame photos, masks and annotation state.  This
+module derives a caller-selected foreground (optionally ignoring the automatic
+base mask so the result follows the drawn polygons/brushes), crops tightly to
+its bounding box, and writes mask/cutout/crop files inside the session folder.
+"""
+
+import json
+import math
+import re
+import secrets
+import shutil
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from annotation_model import (
+    DEFAULT_CLASSES,
+    compose_masks,
+    derive_binary,
+    derive_subject,
+    validate_annotation_state,
+)
+from dataset_storage import atomic_write, records as dataset_records
+
+MODES = ("subject", "foreground", "annotations", "class")
+STEP_RE = re.compile(r"^(middle|upper|lower)_photo_[0-9]{3}$")
+ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
+
+
+def _png_bytes(array):
+    ok, encoded = cv2.imencode(".png", array)
+    if not ok:
+        raise ValueError("PNG encoding failed")
+    return encoded.tobytes()
+
+
+def _jpg_bytes(array):
+    ok, encoded = cv2.imencode(
+        ".jpg", array, [cv2.IMWRITE_JPEG_QUALITY, 95]
+    )
+    if not ok:
+        raise ValueError("JPEG encoding failed")
+    return encoded.tobytes()
+
+
+def _safe_path(root, relative, label):
+    if not isinstance(relative, str) or not relative:
+        raise ValueError("Missing " + label)
+    rel = Path(relative)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise ValueError("Invalid " + label)
+    path = (root / rel).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ValueError("Invalid " + label)
+    return path
+
+
+def _decode_image(path, flags=cv2.IMREAD_UNCHANGED, label="image"):
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise ValueError("Missing " + label) from exc
+    image = cv2.imdecode(np.frombuffer(data, np.uint8), flags)
+    if image is None:
+        raise ValueError("Unreadable " + label)
+    return image
+
+
+def _load_mask(root, row, key, shape, label):
+    relative = row.get(key)
+    if not relative:
+        return None
+    path = _safe_path(root, relative, label)
+    if not path.is_file():
+        return None
+    mask = _decode_image(path, cv2.IMREAD_UNCHANGED, label)
+    if mask.ndim == 3:
+        mask = mask[:, :, 0]
+    if mask.shape != shape:
+        raise ValueError(label + " dimensions do not match capture")
+    return mask
+
+
+def _load_state(root, row):
+    annotations_rel = row.get("annotations")
+    if not annotations_rel:
+        return None
+    annotations_path = _safe_path(root, annotations_rel, "annotation file")
+    if not annotations_path.is_file():
+        return None
+    annotations_doc = json.loads(annotations_path.read_text())
+    classes_doc = {}
+    if row.get("classes"):
+        classes_path = _safe_path(root, row["classes"], "classes file")
+        if classes_path.is_file():
+            classes_doc = json.loads(classes_path.read_text())
+    objects_doc = {}
+    if row.get("objects"):
+        objects_path = _safe_path(root, row["objects"], "objects file")
+        if objects_path.is_file():
+            objects_doc = json.loads(objects_path.read_text())
+    state = {
+        "version": annotations_doc.get("version", 2),
+        "coordinateSystem": "normalized",
+        "classes": classes_doc.get("classes", DEFAULT_CLASSES),
+        "objects": objects_doc.get("objects", []),
+        "annotations": annotations_doc.get("annotations", []),
+        "activeClassId": annotations_doc.get("activeClassId", 3),
+        "activeObjectId": annotations_doc.get("activeObjectId"),
+    }
+    return validate_annotation_state(state)
+
+
+def _semantic_mask(root, row, shape, state):
+    semantic = _load_mask(root, row, "semanticMask", shape, "semantic mask")
+    if semantic is not None:
+        return semantic
+    if state is None:
+        raise ValueError("Semantic mask or annotation state is required")
+    base = _load_mask(root, row, "baseMask", shape, "base mask")
+    return compose_masks(state, shape, base)["labels"]
+
+
+def _select_mask(root, row, shape, mode, state, class_ids, annotation_ids):
+    if mode == "subject":
+        subject = _load_mask(root, row, "subjectMask", shape, "subject mask")
+        if subject is not None:
+            return (subject > 0).astype(np.uint8) * 255, state
+        semantic = _semantic_mask(root, row, shape, state)
+        classes = state["classes"] if state else DEFAULT_CLASSES
+        return derive_subject(semantic, classes), state
+    if mode == "foreground":
+        binary = _load_mask(root, row, "binaryMask", shape, "binary mask")
+        if binary is not None:
+            return (binary > 0).astype(np.uint8) * 255, state
+        semantic = _semantic_mask(root, row, shape, state)
+        return derive_binary(semantic), state
+    if mode == "class":
+        if state is None:
+            raise ValueError("Annotation state is required for class extraction")
+        declared = {cls["id"] for cls in state["classes"]}
+        unknown = sorted(set(class_ids) - declared)
+        if unknown:
+            raise ValueError("Unknown class id in selection")
+        semantic = _semantic_mask(root, row, shape, state)
+        return (
+            np.isin(semantic, list(class_ids)).astype(np.uint8) * 255,
+            state,
+        )
+    if mode == "annotations":
+        if state is None:
+            raise ValueError(
+                "This frame has no saved annotation state for polygon extraction"
+            )
+        exported = json.loads(json.dumps(state))
+        annotations = exported["annotations"]
+        if annotation_ids:
+            wanted = set(annotation_ids)
+            annotations = [a for a in annotations if a["id"] in wanted]
+            if not annotations:
+                raise ValueError(
+                    "Selected annotation was not found in this frame"
+                )
+        if class_ids:
+            wanted_classes = set(class_ids)
+            annotations = [
+                a for a in annotations if a["classId"] in wanted_classes
+            ]
+            if not annotations:
+                raise ValueError(
+                    "No saved annotations match the selected classes"
+                )
+        exported["annotations"] = annotations
+        labels = compose_masks(exported, shape, None)["labels"]
+        return derive_binary(labels), exported
+    raise ValueError("Unsupported extraction mode")
+
+
+def _validate_options(data):
+    mode = data.get("mode", "subject")
+    if mode not in MODES:
+        raise ValueError("Unsupported extraction mode")
+    margin = data.get("margin", 0.02)
+    if (
+        type(margin) not in (int, float)
+        or not math.isfinite(margin)
+        or not 0 <= margin <= 0.25
+    ):
+        raise ValueError("Crop margin must be between 0 and 0.25")
+    steps = data.get("steps")
+    if steps is not None:
+        if not isinstance(steps, list) or not steps:
+            raise ValueError("Steps must be a non-empty list")
+        if any(not isinstance(step, str) or not STEP_RE.fullmatch(step) for step in steps):
+            raise ValueError("Invalid step in extraction selection")
+        steps = list(dict.fromkeys(steps))
+    annotation_ids = data.get("annotationIds", data.get("annotation_ids", []))
+    if not isinstance(annotation_ids, list) or any(
+        not isinstance(item, str) or not ID_RE.fullmatch(item)
+        for item in annotation_ids
+    ):
+        raise ValueError("Invalid annotation selection")
+    annotation_ids = list(dict.fromkeys(annotation_ids))
+    class_ids = data.get("classIds", data.get("class_ids", []))
+    if not isinstance(class_ids, list) or any(
+        type(item) is not int or not 1 <= item <= 254 for item in class_ids
+    ):
+        raise ValueError("Invalid class selection")
+    class_ids = list(dict.fromkeys(class_ids))
+    if mode == "class" and not class_ids:
+        raise ValueError("Choose at least one class to extract")
+    return mode, float(margin), steps, annotation_ids, class_ids
+
+
+def extract_session(root, data):
+    """Extract selected masks and crops into ``root/exports/<id>``."""
+    root = Path(root)
+    mode, margin, selected_steps, annotation_ids, class_ids = (
+        _validate_options(data)
+    )
+    rows = [
+        row
+        for row in dataset_records(root)
+        if row.get("kind") == "photo" and row.get("state") == "accepted"
+    ]
+    if selected_steps is not None:
+        wanted = set(selected_steps)
+        rows = [row for row in rows if row.get("step") in wanted]
+    if not rows:
+        raise ValueError("No accepted frames matched the extraction selection")
+
+    export_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    out = root / "exports" / export_id
+    for sub in ("crops", "masks", "full-masks", "foreground", "annotations"):
+        (out / sub).mkdir(parents=True, exist_ok=True)
+    frames = []
+    skipped = []
+    used_names = set()
+    try:
+        for row in rows:
+            step = row.get("step", "")
+            try:
+                image_rel = row.get("file")
+                if (
+                    not isinstance(image_rel, str)
+                    or Path(image_rel).name != image_rel
+                    and not image_rel.startswith("images/")
+                ):
+                    raise ValueError("Invalid capture file path")
+                image_path = _safe_path(root, image_rel, "capture image")
+                image = _decode_image(
+                    image_path, cv2.IMREAD_COLOR, "capture image"
+                )
+                shape = image.shape[:2]
+                state = _load_state(root, row)
+                mask, exported_state = _select_mask(
+                    root,
+                    row,
+                    shape,
+                    mode,
+                    state,
+                    class_ids,
+                    annotation_ids,
+                )
+                ys, xs = np.nonzero(mask)
+                if not len(xs):
+                    raise ValueError("Selected foreground is empty")
+                height, width = shape
+                pad = round(margin * min(height, width))
+                x0 = max(0, int(xs.min()) - pad)
+                y0 = max(0, int(ys.min()) - pad)
+                x1 = min(width, int(xs.max()) + 1 + pad)
+                y1 = min(height, int(ys.max()) + 1 + pad)
+                crop_mask = mask[y0:y1, x0:x1]
+                crop_image = image[y0:y1, x0:x1]
+                rgba = cv2.cvtColor(crop_image, cv2.COLOR_BGR2BGRA)
+                rgba[:, :, 3] = crop_mask
+                frame_id = row.get("frameId") or Path(image_rel).stem
+                frame_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(frame_id))
+                name = frame_id
+                suffix = 2
+                while name in used_names:
+                    name = frame_id + "-" + str(suffix)
+                    suffix += 1
+                used_names.add(name)
+                atomic_write(out / "crops" / (name + ".jpg"), _jpg_bytes(crop_image))
+                atomic_write(out / "masks" / (name + ".png"), _png_bytes(crop_mask))
+                atomic_write(out / "full-masks" / (name + ".png"), _png_bytes(mask))
+                atomic_write(out / "foreground" / (name + ".png"), _png_bytes(rgba))
+                annotations_rel = None
+                if exported_state is not None:
+                    annotations_rel = "annotations/" + name + ".json"
+                    atomic_write(
+                        out / annotations_rel,
+                        json.dumps(exported_state, indent=2).encode(),
+                    )
+                frames.append(
+                    {
+                        "step": step,
+                        "frameId": frame_id,
+                        "name": name,
+                        "source": image_rel,
+                        "crop": "crops/" + name + ".jpg",
+                        "mask": "masks/" + name + ".png",
+                        "fullMask": "full-masks/" + name + ".png",
+                        "foreground": "foreground/" + name + ".png",
+                        "annotations": annotations_rel,
+                        "cropRect": {
+                            "x": x0,
+                            "y": y0,
+                            "width": x1 - x0,
+                            "height": y1 - y0,
+                            "normalized": [
+                                x0 / width,
+                                y0 / height,
+                                (x1 - x0) / width,
+                                (y1 - y0) / height,
+                            ],
+                        },
+                        "foregroundPixels": int(np.count_nonzero(crop_mask)),
+                    }
+                )
+            except Exception as exc:
+                skipped.append({"step": step, "reason": str(exc)})
+        if not frames:
+            reasons = "; ".join(
+                item["step"] + ": " + item["reason"] for item in skipped[:3]
+            )
+            raise ValueError(
+                "No foreground could be extracted"
+                + (": " + reasons if reasons else "")
+            )
+        manifest = {
+            "version": 1,
+            "session": root.name,
+            "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "mode": mode,
+            "margin": margin,
+            "annotationIds": annotation_ids,
+            "classIds": class_ids,
+            "frames": frames,
+            "skipped": skipped,
+        }
+        atomic_write(
+            out / "manifest.json",
+            json.dumps(manifest, indent=2).encode(),
+        )
+    except Exception:
+        shutil.rmtree(out, ignore_errors=True)
+        raise
+    return {
+        "path": str(out),
+        "relative": str(out.relative_to(root)),
+        "manifest": manifest,
+        "frames": frames,
+        "skipped": skipped,
+    }

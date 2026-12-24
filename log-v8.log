@@ -1,0 +1,6 @@
+[18:52:23] START V8: locating existing frames
+[18:52:23] FRAMES 152 | references: 000107.jpg
+[18:52:23] V8 manifest ready
+[18:52:23] START REFERENCE STAGING
+[18:52:23] VALIDATED 152 images; 1 reconstruction references
+[18:52:23] PREPARE COMPLETE: /home/p/mouher/data/mouher-shirt-001-test-v5-raw/11_pretrained_v8/local_v8_1view/references (no inference)

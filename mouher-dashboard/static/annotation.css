@@ -107,6 +107,15 @@
 #annotationShell .annotation-panel summary{padding:4px 0}
 #annotationShell .annotation-panel label{margin:5px 0}
 #annotationShell .annotation-panel select,#annotationShell .annotation-panel input[type=number]{padding:5px;font-size:12px;min-height:30px}
+#annotationShell .annotation-light-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;align-items:center;margin:5px 0}
+#annotationShell .annotation-light-slider output{font-size:11px;font-variant-numeric:tabular-nums;color:#c8c2e8}
+#annotationShell .annotation-light-slider input[type=range]{grid-column:1/-1;width:100%;margin:0}
+#annotationShell .annotation-light-actions{display:flex;gap:5px;margin:6px 0 2px}
+#annotationShell .annotation-light-actions button{flex:1;min-width:0;padding:4px 6px;font-size:11px}
+#annotationShell .annotation-light-actions button:disabled{opacity:.42}#annotationShell .annotation-panel #annotationLightStatus{margin:4px 0 0}
+#annotationShell .annotation-extract-panel code{font-size:10px;color:#c8c2e8}
+#annotationShell .annotation-extract-panel #annotationExtract{width:100%;margin:6px 0 0;padding:6px 8px;font-size:12px}
+#annotationShell .annotation-extract-panel #annotationExtractStatus{overflow-wrap:anywhere}
 #annotationShell .annotation-region-note{font-size:10px;margin:4px 0;line-height:1.35}
 #annotationShell #annotationQABadges[hidden]{display:none!important}
 #annotationShell #annotationQABadges{flex-basis:100%}
@@ -126,4 +135,158 @@
 #annotationShell .annotation-footer button{font-size:11px;min-height:32px}
 #annotationShell .annotation-quality-bar label{margin-left:0}
 #annotationShell .annotation-header small#annotationDimensions{display:none}
+}
+
+/* Semantic classes, object instances and ordered annotation layers */
+#annotationShell .semantic-class-row,
+#annotationShell .annotation-object-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  margin: 0 0 4px;
+  border-radius: 6px;
+  background: #181a27;
+}
+
+#annotationShell .semantic-class-row.active,
+#annotationShell .annotation-object-row.active {
+  background: #2b2150;
+  outline: 1px solid #7c5cff;
+}
+
+#annotationShell .semantic-class-row .semantic-class-item,
+#annotationShell .annotation-object-row .annotation-object-item {
+  flex: 1 1 82px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+#annotationShell .semantic-class-row button:not(.semantic-class-item),
+#annotationShell .annotation-object-row button:not(.annotation-object-item) {
+  min-height: 26px;
+  padding: 2px 5px;
+  flex: none;
+}
+
+#annotationShell .semantic-class-row select,
+#annotationShell .annotation-object-row select {
+  flex: 0 1 72px;
+  min-width: 54px;
+  max-width: 90px;
+  padding: 2px 3px;
+  min-height: 26px;
+  font-size: 10px;
+}
+
+#annotationShell .semantic-class-row input[type="color"] {
+  flex: none;
+  width: 28px;
+  height: 26px;
+  min-height: 26px;
+  padding: 1px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+}
+
+#annotationShell .annotation-object-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 100%;
+}
+
+#annotationShell .annotation-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+#annotationShell .annotation-layer-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  gap: 3px;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid #2d3043;
+  border-radius: 6px;
+  background: #181a27;
+}
+
+#annotationShell .annotation-layer-item.selected {
+  border-color: #9b7cff;
+  background: #282046;
+}
+
+#annotationShell .annotation-layer-item.disabled-layer {
+  opacity: 0.58;
+}
+
+#annotationShell .annotation-layer-item .annotation-select {
+  grid-column: 1 / -1;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+#annotationShell .annotation-layer-item select {
+  min-width: 0;
+  width: 100%;
+  padding: 2px 3px;
+  min-height: 26px;
+  font-size: 10px;
+}
+
+#annotationShell .annotation-layer-item input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+#annotationShell .annotation-layer-item .annotation-layer-delete {
+  min-height: 26px;
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+#annotationShell .semantic-class-create {
+  margin-top: 5px;
+  border-top: 1px dashed #343648;
+  padding-top: 4px;
+}
+
+#annotationShell .semantic-class-create summary {
+  font-size: 11px;
+  color: #c8c2e8;
+}
+
+#annotationShell #annotationObjects + .semantic-class-create {
+  margin-top: 6px;
+}
+
+@media (max-width: 600px) {
+  #annotationShell .annotation-inspector {
+    max-height: 34dvh;
+  }
+
+  #annotationShell .semantic-class-row,
+  #annotationShell .annotation-object-row {
+    padding: 4px;
+  }
+
+  #annotationShell .annotation-layer-item {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  }
 }

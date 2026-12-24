@@ -41,4 +41,51 @@ class StudioTests(unittest.TestCase):
                 with self.assertRaises(ValueError):studio.folder("datasets","../")
             finally:studio.HOME=old
 
+    def test_guided_capture_imports_without_saved_manifest(self):
+        from flask import Flask
+        old_home, old_captures = studio.HOME, studio.CAPTURES
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                studio.HOME = Path(tmp) / "studio"
+                studio.CAPTURES = Path(tmp) / "captures" / "eco"
+                session = "a" * 36
+                root = studio.CAPTURES / session
+                (root / "images").mkdir(parents=True)
+                (root / "masks" / "binary").mkdir(parents=True)
+                (root / "metadata").mkdir()
+                for i in range(1, 4):
+                    fid = "%04d" % i
+                    (root / "images" / (fid + ".jpg")).write_bytes(b"image" + fid.encode())
+                    (root / "masks" / "binary" / (fid + ".png")).write_bytes(b"mask" + fid.encode())
+                    row = {
+                        "step": "middle_photo_%03d" % (i - 1),
+                        "frameId": fid,
+                        "state": "accepted",
+                        "kind": "photo",
+                        "file": "images/" + fid + ".jpg",
+                        "mask": "masks/binary/" + fid + ".png",
+                        "manualApproved": True,
+                        "autoApproved": False,
+                        "quality": {"passed": True},
+                    }
+                    (root / "metadata" / (fid + ".json")).write_text(__import__("json").dumps(row))
+                empty = studio.CAPTURES / ("b" * 36)
+                (empty / "metadata").mkdir(parents=True)
+                app = Flask(__name__)
+                studio.register(app, "token")
+                client = app.test_client()
+                listed = client.get("/api/studio/eco")
+                self.assertEqual(listed.status_code, 200)
+                self.assertEqual(listed.get_json(), [session])
+                imported = client.post("/api/studio/eco/" + session, json={})
+                self.assertEqual(imported.status_code, 200, imported.get_json())
+                data = imported.get_json()
+                self.assertEqual(data["method"], "orbit")
+                self.assertEqual(len(data["images"]), 3)
+                dataset = studio.HOME / "datasets" / data["id"]
+                self.assertEqual((dataset / "images/00000.jpg").read_bytes(), b"image0001")
+                self.assertEqual((dataset / "masks/00002.jpg.png").read_bytes(), b"mask0003")
+            finally:
+                studio.HOME, studio.CAPTURES = old_home, old_captures
+
 if __name__=="__main__":unittest.main()

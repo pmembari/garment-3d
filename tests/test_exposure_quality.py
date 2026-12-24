@@ -16,3 +16,12 @@ class ExposureTests(unittest.TestCase):
         self.assertEqual(exposure_quality(np.array([8]*20+[100]*80))["state"],"warning")
     def test_missing_samples(self):
         self.assertEqual(exposure_quality(np.array([]))["state"],"fail")
+    def test_moderately_dark_or_bright_warns_instead_of_failing(self):
+        self.assertEqual(exposure_quality(np.full(100,20))["state"],"warning")
+        self.assertEqual(exposure_quality(np.full(100,248))["state"],"warning")
+        self.assertEqual(exposure_quality(np.array([15]*60+[90]*40))["state"],"warning")
+        self.assertEqual(exposure_quality(np.array([120]*60+[255]*40))["state"],"warning")
+    def test_extreme_clipping_or_blown_image_still_fails(self):
+        self.assertEqual(exposure_quality(np.full(100,255))["state"],"fail")
+        self.assertEqual(exposure_quality(np.array([0]*90+[80]*10))["state"],"fail")
+        self.assertEqual(exposure_quality(np.array([120]*10+[255]*90))["state"],"fail")
