@@ -65,7 +65,7 @@ export function bindCameraActions() {
                 .join(" | ")
             : "No objects detected";
       });
-      $("livePosePanel").hidden = steps[captureState.index].kind !== "photo";
+      $("livePosePanel").hidden = format === "video" || steps[captureState.index].kind !== "photo";
       if (subject.value !== "head") $("orientationSource").value = "pointer";
       $("pointerSettings").hidden = $("orientationSource").value !== "pointer";
       $("livePoseAngles").textContent = "";

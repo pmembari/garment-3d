@@ -228,6 +228,31 @@ def state():
 
 maintenance = {"status": "Idle", "message": ""}
 ROOT = Path(__file__).resolve().parent.parent
+
+def running_revision():
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT,
+            text=True, timeout=3, stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+BUILD_REVISION = running_revision()
+
+@app.context_processor
+def build_context():
+    return {"build_revision": BUILD_REVISION}
+
+@app.after_request
+def prevent_stale_capture_assets(response):
+    if request.path in ("/", "/capture") or (
+        request.path.startswith("/static/") and request.path.endswith((".js", ".mjs", ".css"))
+    ):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers["X-Mouher-Revision"] = BUILD_REVISION
+    return response
+
 capture_tasks = {}
 
 

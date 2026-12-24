@@ -1,4 +1,4 @@
-<section id="videoControls" hidden class="tip">
+<section id="videoControls" {% if request.args.get("format") != "video" %}hidden{% endif %} class="tip">
   <h3>Video recording and raw frame review</h3>
   <label>Recording FPS <select id="videoRecordFps"><option>30</option><option>60</option></select></label>
   <label>Sampling FPS <select id="videoSampleFps"><option>1</option><option>5</option><option>15</option><option selected>30</option><option>60</option></select></label>

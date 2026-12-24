@@ -19,6 +19,12 @@
   <main>
     <h1>Capture Wizard · MCS 1.0</h1>
     <p>Prepare a better dataset before allocating any GPU.</p>
+    <nav class="actions" aria-label="Capture mode" style="display:flex;gap:12px;flex-wrap:wrap">
+      <a id="photoModeLink" href="{{ url_for('capture_page', method=request.args.get('method','turntable'), format='photo', detail=request.args.get('detail','fast'), subject=request.args.get('subject','head')) }}" {% if request.args.get('format') != 'video' %}aria-current="page"{% endif %}>Photo Capture</a>
+      <a id="videoModeLink" href="{{ url_for('capture_page', method=request.args.get('method','turntable'), format='video', detail=request.args.get('detail','fast'), subject=request.args.get('subject','head')) }}" {% if request.args.get('format') == 'video' %}aria-current="page"{% endif %}>Video Recording (30 / 60 FPS)</a>
+    </nav>
+    <p id="captureBuild" class="muted">Build: {{ build_revision }} · Mode: {{ 'Video' if request.args.get('format') == 'video' else 'Photo' }}</p>
+    <p id="captureInitialization" role="status">Initializing capture controls…</p>
     {% include "capture/guided.html" %}
     {% include "capture/advanced.html" %}
   </main>
@@ -54,6 +60,6 @@
   <script src="/static/annotation/raster.js?v=1" defer></script>
   <script src="/static/annotation/serialization.js?v=1" defer></script>
   <script src="/static/semantic-annotation.js?v=3" defer></script>
-  <script src="/static/capture-studio.js?v=video-1" defer></script>
+  <script src="/static/capture-studio.js?v={{ build_revision }}" defer></script>
   <script>document.addEventListener("DOMContentLoaded", () => { const shell = document.getElementById("annotationShell"); function sync() { const l = !shell.classList.contains("hide-tools"), r = !shell.classList.contains("hide-inspector"); document.getElementById("annotationToggleTools").setAttribute("aria-pressed", String(l)); document.getElementById("annotationToggleInspector").setAttribute("aria-pressed", String(r)); document.getElementById("annotationFocus").setAttribute("aria-pressed", String(!l && !r)); } document.getElementById("annotationToggleTools").onclick = () => { shell.classList.toggle("hide-tools"); sync() }; document.getElementById("annotationToggleInspector").onclick = () => { shell.classList.toggle("hide-inspector"); sync() }; document.getElementById("annotationFocus").onclick = () => { const on = !(shell.classList.contains("hide-tools") && shell.classList.contains("hide-inspector")); shell.classList.toggle("hide-tools", on); shell.classList.toggle("hide-inspector", on); sync() }; document.getElementById("annotationPanelWidth").oninput = e => shell.style.setProperty("--inspector-width", Math.min(Number(e.target.value), Math.max(200, shell.clientWidth * .42)) + "px"); document.getElementById("annotationQAToggle").onclick = e => { const el = document.getElementById("annotationQABadges"); el.hidden = !el.hidden; e.currentTarget.setAttribute("aria-expanded", String(!el.hidden)) }; });</script>
 </body>

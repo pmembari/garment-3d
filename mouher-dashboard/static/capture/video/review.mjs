@@ -78,6 +78,8 @@ export function bindVideoReview() {
   };
   if(format!=="video")return;
   $("videoControls").hidden=false;
+  $("videoStartNearCamera").onclick=()=>$("videoStart").click();
+  $("videoStopNearCamera").onclick=()=>$("videoStop").click();
   window.mouherRestoreVideo=async()=>applyManifest(await (await post("session",{session:captureState.session})).json());
   $("videoRecordFps").onchange=()=>{if(captureState.stream && !captureState.rec){close();status("Reopen camera to apply FPS.");}};
   $("videoStart").onclick=()=>{

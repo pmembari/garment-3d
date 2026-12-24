@@ -136,6 +136,8 @@ export function buttons() {
   if (format === "video") {
     $("videoStart").disabled = locked || !cameraReady() || !captureState.db;
     $("videoStop").disabled = !active;
+    $("videoStartNearCamera").disabled = $("videoStart").disabled;
+    $("videoStopNearCamera").disabled = $("videoStop").disabled;
     $("videoImport").disabled = locked || !captureState.db;
     $("videoLoadFrame").disabled = locked || s.kind !== "photo";
     $("studioNext").disabled = locked;

@@ -1,6 +1,6 @@
     <article id="captureStudio">
       <h2>Mouher V8.2.1 · Capture & Mask</h2>
-      <section id="studioConfigPanel">
+      <section id="studioConfigPanel" {% if request.args.get("format") == "video" %}hidden{% endif %}>
         <h3>1. What do you want to scan?</h3><label><select id="studioSubject">
             <option value="head">Head / face</option>
             <option value="body">Full body</option>
@@ -44,7 +44,7 @@
         </div><button id="studioSetupNext" class="primary" hidden>Ready — continue</button>
         <section id="studioCameraArea">
           <h3>Camera</h3>
-          <div class="actions"><button id="switchVideoMode" type="button">Switch to video recording</button></div>
+          <div class="actions"><button id="switchVideoMode" type="button">{{ "Switch to photo capture" if request.args.get("format") == "video" else "Switch to video recording" }}</button></div>
           {% include "capture/video_controls.html" %}
           <div id="studioStandby" class="tip">Camera standby — open the camera to frame or recapture this step.
             Lightweight pose guidance for supported head views; no live segmentation.</div>
@@ -94,7 +94,7 @@
           </section>
           <p id="studioMetrics" class="muted">Camera off</p>
           <p id="studioAdvice" hidden></p>
-          <div class="actions"><button id="studioTake" class="primary" disabled>Take photo</button><button
+          <div class="actions"><button id="studioTake" class="primary" disabled {% if request.args.get("format") == "video" %}hidden{% endif %}>Take photo</button><button id="videoStartNearCamera" type="button" class="primary" disabled {% if request.args.get("format") != "video" %}hidden{% endif %}>Start recording</button><button id="videoStopNearCamera" type="button" disabled {% if request.args.get("format") != "video" %}hidden{% endif %}>Stop recording</button><button
               id="studioDiscard" disabled>Retake / discard</button></div>
           <p id="studioCaptureHint" role="status">Open camera and wait for preview.</p>
           <section class="annotation-shell" id="annotationShell" hidden>
