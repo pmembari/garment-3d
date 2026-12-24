@@ -1,0 +1,342 @@
+    <article id="captureStudio">
+      <h2>Mouher V8.2.1 · Capture & Mask</h2>
+      <section id="studioConfigPanel">
+        <h3>1. What do you want to scan?</h3><label><select id="studioSubject">
+            <option value="head">Head / face</option>
+            <option value="body">Full body</option>
+            <option value="clothing">Clothing</option>
+            <option value="accessory">Bag / accessory / shoe</option>
+            <option value="object">Any other object</option>
+          </select></label>
+        <h3>2. How will you take photos?</h3><label><select id="studioMethod">
+            <option value="turntable">Rotate the subject — camera stays still</option>
+            <option value="orbit">Walk around the subject — subject stays still</option>
+          </select></label>
+        <details>
+          <summary>Scan detail</summary><label>Number of views <select id="studioDetail">
+              <option value="fast">Quick · 24 photos, one height</option>
+              <option value="standard">Standard · 108 photos, three heights</option>
+              <option value="detailed">Detailed · 216 photos, three heights</option>
+            </select></label>
+        </details><select id="studioFormat" hidden>
+          <option value="photo">Photos</option>
+        </select><button id="studioStart" class="primary">Start guided scan</button><button id="studioConfigure"
+          hidden>Apply</button>
+      </section>
+      <div id="studioWorkflow">
+        <div class="actions"><button id="studioChange">Change scan settings</button></div><progress id="studioProgress"
+          style="width:100%" value="0" max="24"></progress>
+        <p id="studioCount"></p>
+        <div id="deferredReview" class="actions"></div><label>Review or recapture a step <select
+            id="studioStep"></select></label>
+        <div class="actions"><button id="studioPrev">Previous</button><button id="studioNext">Next accepted
+            step</button></div>
+        <div class="tip">
+          <h3 id="studioTitle"></h3>
+          <p id="studioGroup" hidden></p>
+          <p id="studioTip"></p>
+          <div class="studio-visuals">
+            <div id="studioReference"></div>
+            <div id="studioDiagram"></div>
+            <div id="studioElevation"></div>
+          </div>
+          <p class="muted">Follow the picture. Keep the whole subject visible, with space around it.</p>
+        </div><button id="studioSetupNext" class="primary" hidden>Ready — continue</button>
+        <section id="studioCameraArea">
+          <h3>Camera</h3>
+          <div id="studioStandby" class="tip">Camera standby — open the camera to frame or recapture this step.
+            Lightweight pose guidance for supported head views; no live segmentation.</div>
+          <div class="actions"><button id="studioOpen" class="primary" disabled>Open camera / recapture</button><button
+              id="studioClose" disabled>Close camera</button></div>
+          <div id="studioVideoWrap" style="position:relative;background:#080b13;max-width:640px;margin:auto"><video
+              id="studioVideo" autoplay muted playsinline
+              style="touch-action:none;display:block;width:100%;max-height:65vh;object-fit:contain"></video>
+            <div id="studioBox" hidden
+              style="position:absolute;border:2px dashed #86efac;pointer-events:none;box-sizing:border-box"></div>
+          </div>
+          <p id="studioSelection">Keep the whole subject inside the outline. Drag to adjust if needed.</p>
+          <section id="livePosePanel" hidden
+            style="padding:10px;border:1px solid #475569;border-radius:10px;margin:8px 0">
+            <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><strong>360° orientation
+                assistant</strong><label>Orientation source <select id="orientationSource">
+                  <option value="face">Face landmarks (front / side)</option>
+                  <option value="pointer">Calibrated turntable pointer (360°)</option>
+                </select></label>
+              <div id="pointerSettings" hidden>
+                <p>Attach a rigid red and blue pair of dots to a flat rotating platform, outside the subject mask. Keep
+                  both visible. Fixed camera, centered above the plane; align subject front at 0°. Draw a separate
+                  rectangle around the pointer using the button below. Calibration must be repeated if the camera moves.
+                </p><label>Plane foreshortening (vertical / horizontal) <input id="pointerAspect" type="number" min=".1"
+                    max="1" step=".05" value="1"></label><button id="pointerSelect" type="button">Draw pointer
+                  ROI</button><button id="pointerZero" type="button">Calibrate current front as 0°</button><label><input
+                    id="pointerReverse" type="checkbox"> Reverse rotation direction</label>
+                <p id="pointerStatus" role="status"></p>
+              </div><label><input id="livePoseSound" type="checkbox" checked> Sound</label><label><input
+                  id="livePoseVoice" type="checkbox" checked> Spoken directions</label><label><input id="livePoseAuto"
+                  type="checkbox"> Auto capture (adaptive countdown)</label><label>Angle freedom <select
+                  id="livePoseProfile">
+                  <option value="relaxed" selected>Relaxed</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="precision">Precision</option>
+                </select></label><label><input id="livePoseSolo" type="checkbox"> Solo: automatically save clean frames
+                and continue</label>
+              <p class="muted">Solo mode pauses for warnings, unsupported angles and manual mask review. Enable sound
+                before stepping away.</p><button id="livePoseMuteTest" type="button">Enable sound</button>
+            </div>
+            <p id="livePoseAngles" style="font-variant-numeric:tabular-nums;margin:6px 0"></p>
+            <p id="livePoseDiagnostics" class="muted"></p>
+            <p id="livePoseStatus" role="status" style="margin:4px 0">Waiting for camera</p>
+          </section>
+          <section id="sceneLive"><strong>Scene objects (independent detections)</strong>
+            <p id="sceneLiveStatus" role="status">Open camera to detect objects.</p>
+          </section>
+          <p id="studioMetrics" class="muted">Camera off</p>
+          <p id="studioAdvice" hidden></p>
+          <div class="actions"><button id="studioTake" class="primary" disabled>Take photo</button><button
+              id="studioDiscard" disabled>Retake / discard</button></div>
+          <p id="studioCaptureHint" role="status">Open camera and wait for preview.</p>
+          <section class="annotation-shell" id="annotationShell" hidden>
+            <div class="annotation-header"><strong>Mouher <span class="annotation-brand-divider">/</span> Annotation
+                Studio</strong>
+              <div class="annotation-steps"><span>Capture ✓</span><span
+                  class="current">Annotate</span><span>Quality</span><span>Finalize</span></div><small
+                id="annotationFrame"></small><small id="annotationDimensions">Captured image</small><button
+                id="annotationFullscreen" type="button">Full screen</button><button type="button"
+                id="annotationToggleTools" aria-pressed="true">Tools</button><button type="button"
+                id="annotationToggleInspector" aria-pressed="true">Inspector</button><button type="button"
+                id="annotationFocus" aria-pressed="false">Focus</button>
+            </div>
+            <div class="annotation-views" aria-label="Image display"><button
+                data-annotation-view="original">Original</button><button data-annotation-view="overlay"
+                aria-pressed="true">Overlay</button><button data-annotation-view="regions">Color regions</button><button
+                data-annotation-view="binary">Binary mask</button><button
+                data-annotation-view="semantic">Semantic classes</button><button
+                data-annotation-view="foreground">Foreground</button><button
+                data-annotation-view="subject">Subject only</button><button
+                data-annotation-view="instances">Instances</button><button id="annotationFit">Fit</button><label>Zoom
+                <input id="annotationZoom" type="range" min="100" max="300" value="100"></label></div>
+            <div class="annotation-workspace">
+              <nav class="annotation-tools" aria-label="Annotation tools">
+                <details open>
+                  <summary>✦ Segment</summary><button data-annotation-tool="smart">＋ Foreground point
+                    (A)</button><button data-annotation-tool="negative">− Background point (S)</button>
+                </details>
+                <details open>
+                  <summary>✎ Semantic Annotation</summary><button data-annotation-tool="vertex">↖ Vertices
+                    (V)</button><button data-annotation-tool="include" aria-pressed="true">⬠ Class polygon
+                    (P)</button><button data-annotation-tool="exclude">⬠ Background polygon (X)</button><button
+                    data-annotation-tool="brush">✎ Class brush (B)</button><button data-annotation-tool="eraser">⌫
+                    Eraser (E)</button>
+                </details>
+                <details>
+                  <summary>▦ Select</summary><button data-annotation-tool="select">➤ Select annotation (Q)</button><button data-annotation-tool="region">▦ Select region (R)</button>
+                </details>
+                <details>
+                  <summary>□ Crop / ROI</summary><button data-annotation-tool="box">□ Subject box (M)</button>
+                </details>
+                <details>
+                  <summary>✋ Navigate</summary><button data-annotation-tool="pan">✋ Pan (H)</button>
+                </details><button id="annotationDelete" type="button" class="annotation-delete-button"
+                  title="Delete selected annotation or vertex (Delete)">Delete selected</button>
+              </nav>
+              <div class="annotation-stage" id="annotationStage">
+                <div class="annotation-surface" id="annotationSurface"><img id="studioPhoto" hidden
+                    alt="Captured photo"><canvas id="annotationPreview"></canvas>
+                  <section id="studioPolygonEditor" hidden><svg id="studioPolygonOverlay" viewBox="0 0 1000 1000"
+                      preserveAspectRatio="none" aria-label="Annotation canvas"></svg></section>
+                </div><img id="studioMask" hidden alt="Foreground mask">
+              </div>
+              <div class="annotation-inspector"><label class="annotation-width">Panel width <input
+                    id="annotationPanelWidth" type="range" min="200" max="440" value="280"></label>
+                <section id="studioPolygonControls" hidden>
+                  <details class="annotation-panel annotation-light-panel" open>
+                    <summary>Light &amp; luminance</summary>
+                    <p class="annotation-region-note">Adjust the working capture for QA and saving. The original
+                      source file is preserved for re-editing.</p>
+                    <label class="annotation-light-slider">Exposure <output id="lightExposureValue">0</output>
+                      <input id="lightExposure" data-light-adjust="exposure" type="range" min="-100" max="100"
+                        step="1" value="0">
+                    </label>
+                    <label class="annotation-light-slider">Contrast <output id="lightContrastValue">0</output>
+                      <input id="lightContrast" data-light-adjust="contrast" type="range" min="-100" max="100"
+                        step="1" value="0">
+                    </label>
+                    <label class="annotation-light-slider">Shadows <output id="lightShadowsValue">0</output>
+                      <input id="lightShadows" data-light-adjust="shadows" type="range" min="-100" max="100"
+                        step="1" value="0">
+                    </label>
+                    <label class="annotation-light-slider">Highlights <output id="lightHighlightsValue">0</output>
+                      <input id="lightHighlights" data-light-adjust="highlights" type="range" min="-100" max="100"
+                        step="1" value="0">
+                    </label>
+                    <div class="annotation-light-actions">
+                      <button id="annotationLightAuto" type="button">Auto light</button>
+                      <button id="annotationLightReset" type="button">Reset light</button>
+                    </div>
+                    <p id="annotationLightStatus" class="annotation-region-note" role="status">Original capture (no
+                      light edits)</p>
+                  </details>
+                  <details class="annotation-panel" open>
+                    <summary>AI Segmentation</summary><label>Model <select id="mobileModel">
+                        <option value="auto">Auto (human scans)</option>
+                        <option value="human">MediaPipe semantic human</option>
+                        <option value="selfie">MediaPipe lightweight person</option>
+                        <option value="legacy">GrabCut / manual (fallback)</option>
+                      </select></label>
+                    <p id="mobileStatus" class="annotation-region-note" role="status">Models load from the dashboard
+                      computer; inference runs in this browser.</p><label>ROI padding (%) <input id="roiPadding"
+                        type="number" min="0" max="20" value="10" step="1"></label>
+                    <p class="annotation-region-note">Green: accept ROI. Yellow dashed: processing padding. Gray:
+                      ignored pixels. Head scans allow neck/clothes to continue below the accept ROI, but not clipped
+                      hair or face. Use Subject box (M) to adjust.</p><button id="mobileRun" type="button">Run / retry
+                      mobile AI</button>
+                  </details>
+                  <details class="annotation-panel" open>
+                    <summary>AI Segmentation Classes</summary>
+                    <p class="annotation-region-note">Toggle automatically detected foreground classes. This does not
+                      change the active drawing class.</p>
+                    <div id="mobileClasses" class="annotation-regions"></div>
+                  </details>
+                  <details class="annotation-panel" open>
+                    <summary>Annotation Classes</summary>
+                    <p class="annotation-region-note">Select a class before drawing a polygon or brush.</p>
+                    <div id="semanticClasses" class="semantic-class-list" role="group"
+                      aria-label="Active annotation class"></div>
+                    <details class="semantic-class-create">
+                      <summary>+ New class</summary>
+                      <label for="newSemanticClass">Class name</label>
+                      <input id="newSemanticClass" type="text" maxlength="64" placeholder="e.g. Chair, Glasses, Shoes"
+                        autocomplete="off">
+                      <label for="newSemanticColor">Class color</label>
+                      <input id="newSemanticColor" type="color" value="#3b82f6">
+                      <label for="newSemanticRole">Class role</label>
+                      <select id="newSemanticRole">
+                        <option value="subject">Subject — reconstruction target</option>
+                        <option value="context" selected>Context — independent scene object</option>
+                      </select>
+                      <p class="annotation-region-note">Context classes are intended to remain separate from
+                        subject-only QA.</p>
+                      <button id="addSemanticClass" type="button">+ Create class</button>
+                    </details>
+                  </details>
+                  <details class="annotation-panel" open>
+                    <summary>Object Instances</summary>
+                    <p class="annotation-region-note">Objects remain independent even when they share a class. Select the active instance before drawing.</p>
+                    <div id="annotationObjects" class="annotation-object-list" role="group"
+                      aria-label="Object instances"></div>
+                    <details class="semantic-class-create">
+                      <summary>+ New object</summary>
+                      <label for="newAnnotationObject">Object name</label>
+                      <input id="newAnnotationObject" type="text" maxlength="64" placeholder="e.g. Chair left, Chair right"
+                        autocomplete="off">
+                      <label for="newObjectClass">Related class (optional)</label>
+                      <select id="newObjectClass"><option value="">Unassigned</option></select>
+                      <button id="addAnnotationObject" type="button">+ Create object</button>
+                    </details>
+                  </details>
+                  <details class="annotation-panel" open>
+                    <summary>Annotation Layers</summary>
+                    <p class="annotation-region-note">Select, reclassify or delete individual polygons and brush
+                      strokes.</p>
+                    <div id="annotationLayers" class="annotation-layer-list" role="group"
+                      aria-label="Manual annotation layers"></div>
+                  </details>
+                  <details class="annotation-panel">
+                    <summary>Refinement</summary><select id="studioPolygonMode" hidden>
+                      <option value="select">Select annotation</option>
+                      <option value="include">Add polygon</option>
+                      <option value="exclude">Subtract polygon</option>
+                      <option value="smart">Foreground point</option>
+                      <option value="negative">Background point</option>
+                      <option value="vertex">Edit vertices</option>
+                      <option value="brush">Brush</option>
+                      <option value="eraser">Eraser</option>
+                      <option value="region">Region</option>
+                      <option value="box">Box</option>
+                      <option value="pan">Pan</option>
+                    </select><label>Overlay opacity <input id="annotationOpacity" type="range" min="0" max="100"
+                        value="45"></label><label>Brush size <input id="annotationBrush" type="range" min="4" max="100"
+                        value="24"></label>
+                  </details>
+                  <details class="annotation-panel">
+                    <summary>Appearance regions</summary><button id="annotationLoadRegions">Generate regions</button>
+                    <p class="annotation-region-note">Appearance clusters, not semantic AI classes. Click a region to
+                      keep or remove it.</p>
+                    <div id="annotationRegions" class="annotation-regions"></div><button id="annotationInvert">Invert
+                      regions</button><button id="studioPolygonManual">Start empty mask</button><button
+                      id="studioPolygonReset">Restore automatic mask</button>
+                  </details>
+                </section>
+                <details class="annotation-panel annotation-extract-panel" open>
+                  <summary>Extract foreground + crops</summary>
+                  <p class="annotation-region-note">Save selected foreground masks, transparent cutouts and
+                    tightly cropped captures locally inside this session's <code>exports/</code> folder.</p>
+                  <label>Frames <select id="extractScope">
+                      <option value="all">All accepted frames</option>
+                      <option value="current">Current frame only</option>
+                    </select></label>
+                  <label>Foreground <select id="extractMode">
+                      <option value="annotations">Annotation polygons only (follows drawn shapes)</option>
+                      <option value="selected">Selected annotation only (current frame)</option>
+                      <option value="subject" selected>Subject foreground (base + annotations)</option>
+                      <option value="foreground">All foreground classes (base + annotations)</option>
+                      <option value="class">Selected class (base + annotations)</option>
+                    </select></label>
+                  <label id="extractClassWrap" hidden>Class <select id="extractClass"></select></label>
+                  <label>Crop margin (%) <input id="extractMargin" type="number" min="0" max="25" step="1"
+                      value="2"></label>
+                  <p class="annotation-region-note">Annotation-only extraction ignores the automatic base mask
+                    outside the drawn polygons/brushes. Select a polygon in Annotation Layers to extract only
+                    that layer.</p>
+                  <label>Background treatment <select id="extractBackgroundTreatment">
+                    <option value="transparent">Remove (transparent PNG)</option>
+                    <option value="black">Replace with black</option>
+                    <option value="white">Replace with white</option>
+                    <option value="original">Keep original background</option>
+                  </select></label>
+                  <label><input id="extractFullImage" type="checkbox" checked> Full-frame foreground image</label>
+                  <label><input id="extractCroppedImage" type="checkbox" checked> Cropped foreground image</label>
+                  <label><input id="extractOriginals" type="checkbox"> Include original images</label>
+                  <label><input id="extractBackground" type="checkbox"> Include isolated background</label>
+                  <label><input id="extractMasks" type="checkbox" checked> Include binary masks</label>
+                  <label><input id="extractAnnotations" type="checkbox" checked> Include annotation state</label>
+                  <p class="annotation-region-note">Only manually approved QA-passed frames are exported. Raw captures remain unchanged.</p>
+                  <button id="annotationExtract" type="button">Export foreground dataset</button>
+                  <p id="annotationExtractStatus" class="annotation-region-note" role="status"></p>
+                </details>
+                <details class="annotation-panel annotation-qa">
+                  <summary>Quality assurance details</summary>
+                  <ul id="studioQualityList"></ul>
+                </details>
+              </div>
+            </div>
+            <div class="annotation-quality-bar">
+              <p id="studioAutoStatus" role="status">No photo analyzed yet</p><button id="annotationQAToggle"
+                type="button" aria-expanded="false">QA details ▾</button>
+              <div id="annotationQABadges" hidden></div><label><input id="studioConfirm" type="checkbox" disabled> I
+                approve the foreground, angle, unchanged subject and 1× lens.</label>
+            </div>
+            <div class="annotation-footer">
+              <div id="annotationFilmstrip" aria-label="Capture steps"></div>
+              <p id="studioPolygonCount"></p><small id="annotationLiveStatus" role="status"></small><button
+                id="annotationRecapture">Recapture</button><button id="annotationExit">Back to capture</button><button
+                id="studioPolygonClose">Close polygon</button><button id="studioPolygonUndo">Undo</button><button
+                id="studioPolygonRedo">Redo</button><button id="studioPolygonAnalyze" class="primary">Apply edits &amp;
+                check quality</button><button id="studioAccept" class="primary" disabled>Accept &amp; Next →</button>
+            </div>
+          </section><video id="studioClip" hidden></video>
+        </section>
+        <p id="studioStatus" role="status">Loading session…</p>
+        <p id="studioSaved" hidden></p><button id="studioFinish" class="primary" hidden>Finish and save dataset</button>
+        <details>
+          <summary>Advanced / session tools</summary>
+          <div class="actions"><button id="studioSkip" hidden>Skip optional</button><button id="studioExport">Save
+              manifest</button><button id="studioList">Show dataset folder</button><button id="studioNew">New
+              session</button></div>
+          <pre id="studioQA"></pre>
+          <div id="studioFiles"></div>
+          <p>Geometry checks are local, not proof of complete 3D coverage. Photos and masks are saved on the dashboard
+            computer.</p><a href="/capture?advanced=1">Advanced capture controls</a>
+        </details>
+      </div>
+    </article>

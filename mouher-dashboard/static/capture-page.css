@@ -1,0 +1,353 @@
+    main {
+      max-width: 1000px
+    }
+
+    article {
+      margin: 16px 0
+    }
+
+    label {
+      display: block;
+      margin: 12px 0
+    }
+
+    #files {
+      max-height: 230px;
+      overflow: auto
+    }
+
+    #files button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      margin: 4px 0
+    }
+
+    input,
+    select {
+      max-width: 100%;
+      padding: 8px
+    }
+
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere
+    }
+
+    video {
+      width: 100%;
+      max-height: 360px
+    }
+
+    .onboard {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px
+    }
+
+    .tip,
+    .result-card {
+      padding: 16px;
+      border: 1px solid #34364d;
+      border-radius: 12px;
+      background: #171c2d
+    }
+
+    .tip h3,
+    .result-card h3 {
+      margin: 0 0 8px
+    }
+
+    .tip p,
+    .result-card p {
+      line-height: 1.55
+    }
+
+    .result-card {
+      margin: 10px 0;
+      border-left: 4px solid #8794aa
+    }
+
+    .result-card.pass {
+      border-left-color: #4ade80
+    }
+
+    .result-card.fail {
+      border-left-color: #fb7185
+    }
+
+    .result-card.unverified {
+      border-left-color: #fbbf24
+    }
+
+    .quality-summary {
+      padding: 20px;
+      border: 1px solid #454966;
+      border-radius: 14px;
+      background: #1a2033
+    }
+
+    .quality-summary progress {
+      width: 100%;
+      height: 12px;
+      accent-color: #818cf8
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 16px 0
+    }
+
+    details {
+      margin-top: 20px
+    }
+
+    summary {
+      cursor: pointer
+    }
+
+    .muted {
+      color: #b4bfd2
+    }
+
+    #checks h3 {
+      margin-top: 24px
+    }
+
+    #source {
+      box-sizing: border-box
+    }
+
+    @media(max-width:700px) {
+      .onboard {
+        grid-template-columns: 1fr
+      }
+    }
+
+    @media(max-width:700px) {
+      body {
+        display: block !important
+      }
+
+      aside {
+        position: static !important;
+        width: auto !important;
+        min-height: 0 !important
+      }
+
+      main {
+        margin: 0 !important;
+        width: auto !important;
+        padding: 12px !important
+      }
+
+      .actions button {
+        min-height: 44px
+      }
+
+      #studioStep {
+        width: 100%
+      }
+    }
+
+    .studio-visuals {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px
+    }
+
+    .studio-visuals>div {
+      background: #101827;
+      border: 1px solid #34364d;
+      border-radius: 10px;
+      padding: 4px;
+      min-width: 0
+    }
+
+    .studio-visuals svg {
+      width: 100%;
+      height: auto;
+      display: block
+    }
+
+    @media(max-width:480px) {
+      .studio-visuals {
+        grid-template-columns: repeat(2, minmax(0, 1fr))
+      }
+
+      #studioReference {
+        grid-column: 1/-1;
+        max-width: 230px;
+        width: 100%;
+        justify-self: center
+      }
+    }
+
+    #studioPhoto,
+    #studioMask {
+      width: auto;
+      max-width: 100%;
+      object-fit: contain
+    }
+
+    [hidden] {
+      display: none !important
+    }
+
+    .simple-capture main>article:not(#captureStudio),
+    .simple-capture main>h1,
+    .simple-capture main>p {
+      display: none !important
+    }
+
+    .simple-capture #captureStudio {
+      max-width: 720px;
+      margin: auto
+    }
+
+    .simple-capture #studioConfigPanel:not([hidden])~#studioWorkflow {
+      display: none
+    }
+
+    .simple-capture .primary {
+      background: #386b57;
+      color: white;
+      font-weight: 700;
+      min-height: 48px
+    }
+
+    .simple-capture #studioVideoWrap {
+      display: none
+    }
+
+    .simple-capture .camera-on #studioVideoWrap {
+      display: block
+    }
+
+    .simple-capture #studioTake:disabled {
+      opacity: .5
+    }
+
+    .camera-on #studioStandby {
+      display: none
+    }
+
+    #studioQualityList {
+      list-style: none;
+      padding: 0
+    }
+
+    #studioQualityList li {
+      padding: 7px 0;
+      border-bottom: 1px solid #34364d
+    }
+
+    #studioQualityList li[data-state="pass"] {
+      color: #86efac
+    }
+
+    #studioQualityList li[data-state="fail"] {
+      color: #fda4af
+    }
+
+    #studioQualityList li[data-state="unknown"] {
+      color: #cbd5e1
+    }
+
+    #studioConfirm {
+      margin-right: 8px
+    }
+
+    #studioAccept:disabled {
+      opacity: .5
+    }
+
+    .studio-results {
+      display: flex;
+      gap: 8px;
+      align-items: center
+    }
+
+    .studio-results img {
+      max-width: 48% !important;
+      max-height: 220px;
+      object-fit: contain
+    }
+
+    #studioConfigPanel select {
+      width: 100%;
+      min-height: 48px
+    }
+
+    #studioStart {
+      width: 100%
+    }
+
+    .simple-capture #studioTip {
+      font-size: 1.15rem;
+      font-weight: 600
+    }
+
+    @media(max-width:600px) {
+      .simple-capture aside {
+        display: none !important
+      }
+
+      .simple-capture .actions button {
+        flex: 1
+      }
+
+      .simple-capture #studioReference {
+        max-width: 220px
+      }
+    }
+
+    .studio-results {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: start
+    }
+
+    .polygon-image {
+      position: relative;
+      min-width: 0
+    }
+
+    .polygon-image #studioPhoto {
+      display: block;
+      width: 100% !important;
+      max-width: 100% !important;
+      max-height: none;
+      object-fit: contain
+    }
+
+    .studio-results #studioMask {
+      width: 100%;
+      max-width: 100% !important;
+      max-height: none
+    }
+
+    #studioPolygonEditor {
+      position: absolute;
+      inset: 0
+    }
+
+    #studioPolygonOverlay {
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+      display: block
+    }
+
+    @media(max-width:600px) {
+      .studio-results {
+        grid-template-columns: 1fr
+      }
+
+      #studioPolygonControls button {
+        min-height: 44px
+      }
+    }
