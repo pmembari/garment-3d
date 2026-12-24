@@ -24,6 +24,19 @@ def apply_regions(mask, regions):
         cv2.fillPoly(out,[pts],1 if region["operation"]=="include" else 0)
     return out
 
+def exposure_quality(pixels):
+    """Exposure clipping is distinct from naturally dark texture."""
+    if pixels.size<30:
+        return dict(state="fail",reason="Insufficient exposure samples",median=None,shadow=None,highlight=None)
+    median=float(np.median(pixels))
+    shadow=float((pixels<=12).mean())
+    highlight=float((pixels>=250).mean())
+    severe=median<25 or median>245 or shadow>.55 or highlight>.55
+    warning=median<55 or median>205 or shadow>.15 or highlight>.15
+    state="fail" if severe else "warning" if warning else "pass"
+    return dict(state=state,median=median,shadow=shadow,highlight=highlight,
+                reason="Severe exposure loss" if severe else "Review dark or bright detail" if warning else "Exposure acceptable")
+
 def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prompts=None, strokes=None, selected=None, mobile_mask=None, mobile_model=None, mobile_roi=None, semantic_raw=None, mobile_classes=None, capture_target=None):
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
@@ -167,8 +180,18 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
     residual=np.abs(gray.astype(np.float32)-smooth)
     flat=inside & (np.abs(cv2.Sobel(gray,cv2.CV_32F,1,0))+np.abs(cv2.Sobel(gray,cv2.CV_32F,0,1))<25)
     noise=float(np.median(residual[flat])) if flat.sum()>=100 else None
+    exposure_pixels=pixels
+    exposure_source="foreground"
+    if allowed_bottom:
+        face=cv2.resize(((semantic_full==3)&(full>0)).astype(np.uint8),(sw,sh),interpolation=cv2.INTER_NEAREST)
+        face=cv2.erode(face,np.ones((3,3),np.uint8)).astype(bool)
+        if face.sum()>=30:
+            exposure_pixels=gray[face]
+            exposure_source="face_skin"
+    exposure=exposure_quality(exposure_pixels)
+    exposure["source"]=exposure_source
     checks=dict(subject=.02<=area<=.85, framing=(not roi_edges if accept_pixels is not None else margin>=.025) and (bool(regions or strokes or selected is not None or mobile_mask is not None) or prompt_margin>=.005),
-                lighting=bool(pixels.size and 45<=light<=215 and (pixels<20).mean()<.35 and (pixels>245).mean()<.35),
+                lighting=exposure['state']!='fail',
                 sharpness=sharp>=45, noise=noise is not None and noise<=8,
                 resolution=min(h,w)>=1080)
     if roi_pixels is not None:
@@ -180,7 +203,7 @@ def analyze(raw, box, compact=False, regions=None, manual=False, seed=None, prom
         if not ok: raise ValueError("PNG encoding failed")
         return base64.b64encode(b).decode("ascii")
     report=dict(passed=all(checks.values()),checks=checks,area=area,margin=float(margin),
-                light=light,sharpness=sharp,noise=noise,mobile_roi=mobile_roi,roi_edges=roi_edges,method=("browser_mediapipe_"+mobile_model) if mobile_mask is not None else "manual_multipolygon" if manual else "color_regions" if selected is not None else "grabcut_multipolygon",
+                light=light,exposure=exposure,warnings=['lighting'] if exposure['state']=='warning' else [],sharpness=sharp,noise=noise,mobile_roi=mobile_roi,roi_edges=roi_edges,method=("browser_mediapipe_"+mobile_model) if mobile_mask is not None else "manual_multipolygon" if manual else "color_regions" if selected is not None else "grabcut_multipolygon",
                 regions=regions or [],manualBase=bool(manual),seed=seed,prompts=prompts,strokes=strokes,selected=selected,
                 mask=png(full))
     if sidecars:

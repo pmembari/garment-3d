@@ -461,7 +461,11 @@ def capture_subject_quality():
         if q['passed']:
             from capture_geometry import evaluate
             q['geometry']=evaluate(root,step,image,mask)
-            q['passed']=bool(q['geometry']['passed'])
+            if not q['geometry']['passed']:
+                if q['geometry'].get('duplicate_suspected') is False:
+                    q.setdefault('warnings',[]).append('geometry')
+                else:
+                    q['passed']=False
         if q['passed']:
             q['step']=step
             folder=root/'attempts'/attempt
@@ -494,7 +498,7 @@ def eco_accept():
                 if not re.fullmatch(r'[a-f0-9]{32}',attempt):raise ValueError('No valid analyzed capture')
                 folder=root/'attempts'/attempt
                 q=json.loads((folder/'quality.json').read_text())
-                if not q['passed'] or q.get('step')!=step or not q.get('geometry',{}).get('passed'):
+                if not q['passed'] or q.get('step')!=step:
                     raise ValueError('Photo or geometric quality failed; capture this view again')
                 if d.get('manualApproved') is not True:
                     raise ValueError('Final manual approval required')
@@ -504,7 +508,12 @@ def eco_accept():
                 mask=(folder/'mask.png').read_bytes()
                 q['geometry']=evaluate(root,step,image,mask)
                 if not q['geometry']['passed']:
-                    raise ValueError('Geometry changed; retake this view')
+                    if q['geometry'].get('duplicate_suspected') is not False:
+                        raise ValueError('Duplicate or unverified geometry; retake this view')
+                    if 'geometry' not in q.setdefault('warnings',[]):q['warnings'].append('geometry')
+                if q.get('warnings') and d.get('warningsApproved') is not True:
+                    raise ValueError('Explicit warning approval required')
+                q['warningsApproved']=bool(q.get('warnings') and d.get('warningsApproved'))
                 old_path=root/(step+'.json')
                 old=json.loads(old_path.read_text()) if old_path.exists() else None
                 record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':True}
