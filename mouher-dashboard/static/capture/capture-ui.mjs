@@ -167,6 +167,7 @@ export function buttons() {
   $("studioPolygonControls").hidden = !captureState.editBlob;
   $("studioAccept").disabled =
     locked || !captureState.db || !$("studioConfirm").checked || !captureState.pending?.passed;
+  if (format === "video") $("studioAccept").disabled = locked || !captureState.db || !captureState.records.size;
   $("studioConfirm").disabled = locked || !captureState.pending?.passed;
   $("studioSkip").disabled = locked || !captureState.db || !s.optional;
   $("studioPrev").disabled = locked || captureState.index === 0;

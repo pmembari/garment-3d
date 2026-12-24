@@ -83,12 +83,12 @@ export async function analyzeEdit({ autoAccept = true } = {}) {
   );
   renderSemanticInspector();
   requestRender();
-  if (autoAccept && format === "video" && $("videoApproval").value !== "manual" && captureState.pending.passed && !captureState.pending.warnings.length) {
+  if (autoAccept && format === "video" && captureState.pending.attempt) {
     const attempt = captureState.pending.attempt;
     const acceptWhenIdle = () => {
-      if (captureState.pending?.attempt !== attempt || $("videoApproval").value === "manual") return;
+      if (captureState.pending?.attempt !== attempt) return;
       if (captureState.busy) { setTimeout(acceptWhenIdle, 100); return; }
-      save("accepted", true);
+      save("accepted", $("videoApproval").value !== "manual" && captureState.pending.passed && !captureState.pending.warnings.length, true);
     };
     setTimeout(acceptWhenIdle, 0);
   }

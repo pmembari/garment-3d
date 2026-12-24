@@ -65,8 +65,8 @@ export async function processBatch(prepareFrame) {
         await prepareFrame(s);
         await analyzeEdit({autoAccept:false});
         const p = captureState.pending;
-        if (!p?.passed || !p.attempt) throw Error("QA failed; review raw frame");
-        const auto = mode !== "manual" && !p.warnings.length;
+        if (!p?.attempt) throw Error("No usable analysis artifacts; review raw frame");
+        const auto = mode !== "manual" && p.passed && !p.warnings.length;
         const result = await eco("accept", {
           session:captureState.session, step:s.id, attempt:p.attempt,
           manualApproved:false, autoApproved:auto, deferReview:!auto,
@@ -93,6 +93,6 @@ export async function processBatch(prepareFrame) {
     render();
     updateBatchControls();
     buttons();
-    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : "Batch finished. Review results and export approved frames.");
+    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : "Batch finished. Export processed frames; review is optional.");
   }
 }

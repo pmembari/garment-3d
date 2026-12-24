@@ -1,5 +1,5 @@
 import { buttons, eco, status } from "./capture-ui.mjs";
-import { $, steps } from "./configuration.mjs";
+import { $, format, steps } from "./configuration.mjs";
 import { renderSemanticInspector, syncExtractControls } from "./inspector.mjs";
 import { captureState, semanticEditor } from "./state.mjs";
 
@@ -21,6 +21,7 @@ export function initializeSemanticInspector() {
       const mode = $("extractMode").value;
       const options = {
         session: captureState.session, mode, margin,
+        frameFilter: format === "video" ? $("extractFrameFilter").value : "approved",
         prepareGaussian: $("extractGaussian").checked,
         backgroundTreatment: $("extractBackgroundTreatment").value,
         exportForeground: $("extractFullImage").checked,
@@ -43,7 +44,7 @@ export function initializeSemanticInspector() {
         const step = steps[captureState.index]?.id;
         if (!step || !captureState.records.has(step)) {
           const message =
-            "Accept this frame first so the selected annotation is saved.";
+            "Save this frame first so the selected annotation is saved.";
           status(message);
           if (statusNode) statusNode.textContent = message;
           return;
@@ -66,7 +67,7 @@ export function initializeSemanticInspector() {
         const step = steps[captureState.index]?.id;
         if (!step || !captureState.records.has(step)) {
           const message =
-            "Accept this frame first before extracting the current frame.";
+            "Save this frame first before extracting the current frame.";
           status(message);
           if (statusNode) statusNode.textContent = message;
           return;

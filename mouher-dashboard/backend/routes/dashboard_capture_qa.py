@@ -285,7 +285,7 @@ def capture_subject_quality():
             (folder / "quality.json").write_text(json.dumps(q))
         return jsonify(
             report=q,
-            attempt=attempt if q["passed"] else None,
+            attempt=attempt if q["passed"] or q.get("geometry", {}).get("stage") == "video_annotation" else None,
             mask=base64.b64encode(mask).decode("ascii"),
         )
     except Exception as e:

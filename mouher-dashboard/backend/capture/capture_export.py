@@ -259,23 +259,31 @@ def extract_session(root, data):
         _validate_options(data)
     )
     options = _output_options(data)
+    frame_filter = data.get("frameFilter", "approved")
+    if frame_filter not in ("processed", "passed", "approved", "manual"):
+        raise ValueError("Invalid frame filter")
+    video_session = (root / "video/manifest.json").is_file()
+    def eligible(row):
+        if video_session and frame_filter in ("processed", "passed"):
+            return (row.get("state") in ("accepted", "review_pending") and
+                    (frame_filter == "processed" or row.get("quality", {}).get("passed") is True))
+        return (row.get("state") == "accepted" and
+                (row.get("manualApproved") is True or (frame_filter != "manual" and
+                 row.get("autoApproved") is True and
+                 row.get("quality", {}).get("geometry", {}).get("stage") == "video_annotation" and
+                 not row.get("quality", {}).get("warnings"))) and
+                row.get("quality", {}).get("passed") is True)
     rows = [
         row
         for row in dataset_records(root)
         if row.get("kind") == "photo"
-        and row.get("state") == "accepted"
-        and (row.get("manualApproved") is True or (
-            row.get("autoApproved") is True
-            and row.get("quality", {}).get("geometry", {}).get("stage") == "video_annotation"
-            and not row.get("quality", {}).get("warnings")
-        ))
-        and row.get("quality", {}).get("passed") is True
+        and eligible(row)
     ]
     if selected_steps is not None:
         wanted = set(selected_steps)
         rows = [row for row in rows if row.get("step") in wanted]
     if not rows:
-        raise ValueError("No accepted frames matched the extraction selection")
+        raise ValueError("No saved frames matched the extraction selection")
 
     export_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     out = root / "exports" / export_id
@@ -370,6 +378,10 @@ def extract_session(root, data):
                     {
                         "step": step,
                         "frameId": frame_id,
+                        "reviewState": row.get("state"),
+                        "manualApproved": row.get("manualApproved") is True,
+                        "autoApproved": row.get("autoApproved") is True,
+                        "quality": row.get("quality", {}),
                         "name": name,
                         "source": image_rel,
                         **paths,
@@ -404,6 +416,7 @@ def extract_session(root, data):
         manifest = {
             "version": 2,
             "options": options,
+            "frameFilter": frame_filter,
             "annotationCoordinateSystem": "normalized-original-image",
             "session": root.name,
             "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

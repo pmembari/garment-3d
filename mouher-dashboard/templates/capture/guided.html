@@ -274,7 +274,7 @@
                   <p class="annotation-region-note">Save selected foreground masks, transparent cutouts and
                     tightly cropped captures locally inside this session's <code>exports/</code> folder.</p>
                   <label>Frames <select id="extractScope">
-                      <option value="all">All accepted frames</option>
+                      <option value="all">{{ "All saved frames" if request.args.get("format") == "video" else "All accepted frames" }}</option>
                       <option value="current">Current frame only</option>
                     </select></label>
                   <label>Foreground <select id="extractMode">
@@ -302,7 +302,7 @@
                   <label><input id="extractBackground" type="checkbox"> Include isolated background</label>
                   <label><input id="extractMasks" type="checkbox" checked> Include binary masks</label>
                   <label><input id="extractAnnotations" type="checkbox" checked> Include annotation state</label>
-                  <p class="annotation-region-note">Only manually approved QA-passed frames are exported. Raw captures remain unchanged.</p>
+                  {% if request.args.get("format") == "video" %}<label>Review filter <select id="extractFrameFilter"><option value="processed">All processed frames (including QA failures)</option><option value="passed">QA-passed frames only</option><option value="manual">Manually approved frames only</option></select></label><p class="annotation-region-note">Review is optional. Quality reports are included in the manifest. Invalid or empty masks are skipped.</p>{% else %}<p class="annotation-region-note">Only approved QA-passed frames are exported.</p>{% endif %}
                   <label><input id="extractGaussian" type="checkbox"> Prepare Gaussian Splatting dataset (shared crop, JPEG + masks)</label>
                   <button id="annotationExtract" type="button">Export foreground dataset</button>
                   <p id="annotationExtractStatus" class="annotation-region-note" role="status"></p>
@@ -316,7 +316,7 @@
             <div class="annotation-quality-bar">
               <p id="studioAutoStatus" role="status">No photo analyzed yet</p><button id="annotationQAToggle"
                 type="button" aria-expanded="false">QA details ▾</button>
-              <div id="annotationQABadges" hidden></div><label><input id="studioConfirm" type="checkbox" disabled> I
+              <div id="annotationQABadges" hidden></div><label {% if request.args.get("format") == "video" %}hidden{% endif %}><input id="studioConfirm" type="checkbox" disabled> I
                 approve the foreground, angle, unchanged subject and 1× lens.</label>
             </div>
             <div class="annotation-footer">
@@ -324,8 +324,7 @@
               <p id="studioPolygonCount"></p><small id="annotationLiveStatus" role="status"></small><button
                 id="annotationRecapture">Recapture</button><button id="annotationExit">Back to capture</button><button
                 id="studioPolygonClose">Close polygon</button><button id="studioPolygonUndo">Undo</button><button
-                id="studioPolygonRedo">Redo</button><button id="studioPolygonAnalyze" class="primary">Apply edits &amp;
-                check quality</button><button id="studioAccept" class="primary" disabled>Accept &amp; Next →</button>
+                id="studioPolygonRedo">Redo</button><button id="studioPolygonAnalyze" class="primary">{{ "Save edits & check quality" if request.args.get("format") == "video" else "Apply edits & check quality" }}</button><button id="studioAccept" class="primary" disabled>{{ "Export Dataset" if request.args.get("format") == "video" else "Accept & Next →" }}</button>
             </div>
           </section><video id="studioClip" hidden></video>
         </section>

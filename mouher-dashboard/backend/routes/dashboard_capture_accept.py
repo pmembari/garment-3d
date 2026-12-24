@@ -27,7 +27,10 @@ def eco_accept():
                     raise ValueError("No valid analyzed capture")
                 folder = root / "attempts" / attempt
                 q = json.loads((folder / "quality.json").read_text())
-                if not q["passed"] or q.get("step") != step:
+                optional_video = (d.get("deferReview") is True and
+                                  q.get("geometry", {}).get("stage") == "video_annotation" and
+                                  (root / "video/manifest.json").is_file())
+                if (not q["passed"] and not optional_video) or q.get("step") != step:
                     raise ValueError(
                         "Photo or geometric quality failed; capture this view again"
                     )

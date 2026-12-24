@@ -5,15 +5,16 @@ import { initializeSemanticInspector } from "./inspector-actions.mjs";
 import { reviewSaved } from "./review.mjs";
 import { captureState, semanticEditor } from "./state.mjs";
 
-export async function save(state, automatic = false) {
+export async function save(state, automatic = false, optional = false) {
+  const deferred = optional && format === "video" && !automatic;
   const s = steps[captureState.index];
   if (
     captureState.busy ||
     state !== "accepted" ||
-    (!automatic && !$("studioConfirm").checked) ||
+    (!automatic && !deferred && !$("studioConfirm").checked) ||
     (automatic && (format !== "video" || captureState.pending?.warnings?.length)) ||
     (s.kind === "photo" &&
-      (!captureState.pending?.passed ||
+      ((!captureState.pending?.passed && !deferred) || !captureState.pending?.attempt ||
         window.SemanticAnnotationEngine.isStaleQa(
           { generation: captureState.pending.generation, revision: captureState.pending.revision },
           { generation: captureState.qaGeneration, revision: captureState.annotationRevision },
@@ -21,7 +22,7 @@ export async function save(state, automatic = false) {
   )
     return;
   if (
-    captureState.pending?.warnings?.length &&
+    !deferred && captureState.pending?.warnings?.length &&
     !confirm(
       "Accept this photo with recorded quality warnings: " +
         captureState.pending.warnings.join(", ") +
@@ -37,9 +38,10 @@ export async function save(state, automatic = false) {
       session: captureState.session,
       step: s.id,
       attempt: captureState.pending?.attempt,
-      manualApproved: !automatic,
+      manualApproved: !automatic && !deferred,
+      deferReview: deferred,
       autoApproved: automatic,
-      warningsApproved: !!captureState.pending?.warnings?.length,
+      warningsApproved: !deferred && !!captureState.pending?.warnings?.length,
       targetAngle: s.angle ?? null,
       elevation: s.height ?? null,
       estimatedPose: captureState.capturedPose,
@@ -125,7 +127,13 @@ export function bindSession() {
   };
 
   $("studioAccept").onclick = () => {
-    if (!$("studioAccept").disabled) save("accepted");
+    if ($("studioAccept").disabled) return;
+    if (format === "video") {
+      const panel = $("annotationExtract").closest("details");
+      if (panel) panel.open = true;
+      $("annotationExtract").scrollIntoView({block:"center"});
+      $("annotationExtract").focus();
+    } else save("accepted");
   };
 
   $("studioFinish").onclick = () => $("studioExport").click();

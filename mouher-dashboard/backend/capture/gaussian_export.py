@@ -19,7 +19,7 @@ def prepare_gaussian(root, options):
     try:
         frames = result["frames"]
         if len(frames) < 3:
-            raise ValueError("Gaussian preparation requires at least three accepted frames")
+            raise ValueError("Gaussian preparation requires at least three usable saved frames")
         dimensions = {(f["originalWidth"], f["originalHeight"]) for f in frames}
         if len(dimensions) != 1:
             raise ValueError("All frames must share the same source dimensions")
@@ -43,7 +43,7 @@ def prepare_gaussian(root, options):
                 raise OSError("Cannot write training image")
             if not cv2.imwrite(str(target / "masks" / (name + ".png")), binary):
                 raise OSError("Cannot write training mask")
-            mapping.append({"image": name + ".jpg", "mask": name + ".png", "step": frame["step"]})
+            mapping.append({"image": name + ".jpg", "mask": name + ".png", "step": frame["step"], "quality": frame["quality"], "reviewState": frame["reviewState"]})
         width, height = next(iter(dimensions))
         manifest = {"schema": "mouher-gaussian-crop-v1", "sourceWidth": width,
                     "sourceHeight": height, "cropRect": {"x": x, "y": y,
