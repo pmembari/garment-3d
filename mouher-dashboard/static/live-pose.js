@@ -23,6 +23,44 @@ function coverage(p,t,previous,spacing){
  return gap>=Math.max(3,spacing*.4)&&gap<=spacing*1.8;
 }
 function matches(p,t,c=profiles.precision){return !!p&&!!t&&Math.abs(wrap(p.yaw-t.yaw))<=c.yaw&&Math.abs(p.pitch-t.pitch)<=c.pitch&&Math.abs(p.roll)<=c.roll;}
+// All crop coordinates are normalized to the original video, not the model input.
+function headCrop(points,box,w,h){
+ const b=box||[0,0,1,1];
+ if(!points?.length)return b;
+ const valid=points.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+ if(!valid.length)return b;
+ const xs=valid.map(p=>p.x),ys=valid.map(p=>p.y);
+ const x=Math.min(...xs),y=Math.min(...ys),dx=Math.max(...xs)-x,dy=Math.max(...ys)-y;
+ if(dx<.02||dy<.02)return b;
+ const size=Math.max(dx*w,dy*h)*2.1;
+ const cw=Math.min(b[2],size/w),ch=Math.min(b[3],size/h);
+ return [Math.max(b[0],Math.min(b[0]+b[2]-cw,x+dx/2-cw/2)),Math.max(b[1],Math.min(b[1]+b[3]-ch,y+dy/2-ch*.53)),cw,ch];
+}
+function mapPoints(points,crop){return (points||[]).map(p=>({...p,x:crop[0]+p.x*crop[2],y:crop[1]+p.y*crop[3]}));}
+// Sparse patch matching (optical-flow proxy). Translation only; never estimates yaw.
+function trackShift(a,b,w,h,points){
+ const shifts=[];
+ for(const point of points||[]){
+  const x=Math.round(point.x*w),y=Math.round(point.y*h);
+  if(x<12||y<12||x>=w-12||y>=h-12)continue;
+  let mean=0,varSum=0;
+  for(let v=-2;v<=2;v++)for(let u=-2;u<=2;u++)mean+=a[(y+v)*w+x+u]/25;
+  for(let v=-2;v<=2;v++)for(let u=-2;u<=2;u++)varSum+=(a[(y+v)*w+x+u]-mean)**2;
+  if(varSum<400)continue;
+  let best=Infinity,second=Infinity,ox=0,oy=0;
+  for(let dy=-6;dy<=6;dy++)for(let dx=-6;dx<=6;dx++){
+   let cost=0;
+   for(let v=-2;v<=2;v++)for(let u=-2;u<=2;u++)cost+=Math.abs(a[(y+v)*w+x+u]-b[(y+v+dy)*w+x+u+dx]);
+   if(cost<best){second=best;best=cost;ox=dx;oy=dy;}else if(cost<second)second=cost;
+  }
+  if(best<250&&best<second*.8)shifts.push([ox,oy]);
+ }
+ if(shifts.length<4)return null;
+ const median=arr=>arr.sort((a,b)=>a-b)[Math.floor(arr.length/2)];
+ const dx=median(shifts.map(s=>s[0])),dy=median(shifts.map(s=>s[1]));
+ if(shifts.filter(s=>Math.abs(s[0]-dx)<=2&&Math.abs(s[1]-dy)<=2).length<Math.ceil(shifts.length*.6))return null;
+ return {dx:dx/w,dy:dy/h};
+}
 function sampleQuality(ctx,w,h,landmarks,roi){
  if(!landmarks?.length)return {ok:false,message:'Face not visible'};
  const valid=landmarks.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
@@ -64,7 +102,7 @@ function gate(){let since=null,last=null,ready=false;return {reset(){since=last=
  last=p?{pose:p,time:now}:null;
  const next=since!==null&&now-since>=c.hold,entered=next&&!ready;ready=next;return {ready,entered};
  }};}
-if(typeof module!=='undefined'&&module.exports){module.exports={angles,target,matches,gate,instruction,lostInstruction,limits,coverage};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={angles,target,matches,gate,instruction,lostInstruction,limits,coverage,headCrop,mapPoints,trackShift};return;}
 const local='/static/vendor/mediapipe-0.10.21';
 let generation=0,timer=null,model=null,audio=null,loading=null;
 function unlock(){try{const A=root.AudioContext||root.webkitAudioContext;if(A){audio=audio||new A();audio.resume().catch(()=>{});}}catch{}}
@@ -80,19 +118,35 @@ async function start({video,step,subject,method,report,sound,auto,capture,roi,vo
  try{
  const vision=await import(local+'/vision_bundle.mjs');
  const files=await vision.FilesetResolver.forVisionTasks(local+'/wasm');
- detector=await vision.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:local+'/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,minFaceDetectionConfidence:.6,minFacePresenceConfidence:.6,minTrackingConfidence:.6,outputFacialTransformationMatrixes:true});
+ detector=await vision.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:local+'/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,minFaceDetectionConfidence:.45,minFacePresenceConfidence:.45,minTrackingConfidence:.5,outputFacialTransformationMatrixes:true});
  if(id!==generation){detector.close();return;}model=detector;
  }catch(e){if(id===generation)report({message:'Pose model unavailable: '+e.message+' — manual capture available.'});return;}
- const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),g=gate();let lastFrame=-1,fired=false,countStart=null,lastCount=null,lastValid=null,lastValidAt=-Infinity,lastProfile=null;
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),input=document.createElement('canvas'),ic=input.getContext('2d'),flow=document.createElement('canvas'),fc=flow.getContext('2d',{willReadFrequently:true}),g=gate();flow.width=160;flow.height=120;let tracked=null,priorGray=null,misses=0,trackedAt=-Infinity;let lastFrame=-1,fired=false,countStart=null,lastCount=null,lastValid=null,lastValidAt=-Infinity,lastProfile=null;
  function tick(){
   if(id!==generation)return;
   if(!video.srcObject||video.paused||video.readyState<2||document.hidden){g.reset();countStart=null;lastCount=null;lastValid=null;timer=setTimeout(tick,160);return;}
   if(video.currentTime===lastFrame){timer=setTimeout(tick,160);return;}lastFrame=video.currentTime;
   try{
-   const scale=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));ctx.drawImage(video,0,0,canvas.width,canvas.height);
-   const now=performance.now(),r=detector.detectForVideo(canvas,now),p=angles(r.facialTransformationMatrixes?.[0]?.data);
+   const vw=video.videoWidth,vh=video.videoHeight,now=performance.now(),box=roi?.()||[0,0,1,1];
+   if(!vw||!vh){timer=setTimeout(tick,160);return;}
+   const scale=Math.min(1,640/Math.max(vw,vh));canvas.width=Math.max(1,Math.round(vw*scale));canvas.height=Math.max(1,Math.round(vh*scale));ctx.drawImage(video,0,0,canvas.width,canvas.height);
+   fc.drawImage(video,0,0,160,120);
+   const rgba=fc.getImageData(0,0,160,120).data,gray=new Uint8Array(160*120);
+   for(let i=0;i<gray.length;i++)gray[i]=(.299*rgba[i*4]+.587*rgba[i*4+1]+.114*rgba[i*4+2]);
+   if(tracked&&priorGray&&now-trackedAt<2000){const s=trackShift(priorGray,gray,160,120,tracked.filter((_,i)=>i%17===0));if(s)tracked=tracked.map(p=>({...p,x:p.x+s.dx,y:p.y+s.dy}));}
+   else tracked=null;
+   priorGray=gray;
+   // Alternate wider recovery and tracked crops after a miss. One inference per tick.
+   const crop=misses%3===2?[0,0,1,1]:headCrop(tracked,box,vw,vh);
+   const maxSide=misses||!tracked||Math.abs(t.yaw)>=30?640:480;
+   const cw=crop[2]*vw,ch=crop[3]*vh,ratio=Math.min(1,maxSide/Math.max(cw,ch));
+   input.width=Math.max(1,Math.round(cw*ratio));input.height=Math.max(1,Math.round(ch*ratio));
+   ic.drawImage(video,crop[0]*vw,crop[1]*vh,cw,ch,0,0,input.width,input.height);
+   const r=detector.detectForVideo(input,now);
+   const points=mapPoints(r.faceLandmarks?.[0],crop),p=points.length?angles(r.facialTransformationMatrixes?.[0]?.data):null;
+   if(p){tracked=points;trackedAt=now;misses=0;}else misses++;
    const name=profile(),c=limits(name);if(name!==lastProfile){g.reset();countStart=null;lastCount=null;lastProfile=name;}
-   const quality=sampleQuality(ctx,canvas.width,canvas.height,r.faceLandmarks?.[0],roi?.());const state=g.update(quality.ok?p:null,t,now,c,previous,spacing);
+   const quality=sampleQuality(ctx,canvas.width,canvas.height,points,box);const state=g.update(quality.ok?p:null,t,now,c,previous,spacing);
    if(p){lastValid=p;lastValidAt=now;}
    const remembered=now-lastValidAt<=2500?lastValid:null;
    let message=instruction(p,t,quality,state.ready,remembered,c,previous,spacing);
@@ -105,7 +159,7 @@ async function start({video,step,subject,method,report,sound,auto,capture,roi,vo
     message=remaining?'Hold still · '+remaining:'Capturing';
     if(remaining===0){fired=true;capture({...p,profile:name,source:'browser_face_landmarker'});return;}
    }else if(voice())speak(message,state.entered);
-   report({pose:p,lastPose:p?null:remembered,target:t,limits:c,ready:state.ready,message});
+   report({pose:p,lastPose:p?null:remembered,target:t,limits:c,ready:state.ready,message,diagnostic:{mode:misses?'Recovery':tracked?'Head ROI':'Wide',width:input.width,height:input.height,landmarks:points.length,misses}});
   }catch(e){report({message:'Pose tracking stopped: '+e.message+' — manual capture available.'});stop();return;}
   timer=setTimeout(tick,160);
  }
