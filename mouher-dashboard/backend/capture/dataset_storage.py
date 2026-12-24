@@ -52,7 +52,18 @@ def records(root):
             p = root / (step + ".json")
         if p.exists():
             rows[step] = json.loads(p.read_text())
-    return list(rows.values())
+    # Filesystem iteration order is unspecified. Keep setup first, then
+    # stable capture order (middle, upper, lower; ascending angle index).
+    def order(row):
+        step = row["step"]
+        if step in ("calibration", "environment"):
+            return (0, ("calibration", "environment").index(step), step)
+        match = STEP.fullmatch(step)
+        if match:
+            return (1, int(frame_id(step)), step)
+        return (2, 0, step)
+
+    return sorted(rows.values(), key=order)
 
 
 def paths_for(row):
