@@ -7,6 +7,7 @@ import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
 import { recordingIndicator } from "./recording-indicator.mjs";
+import { bindBatch, processBatch, updateBatchControls } from "./batch.mjs";
 
 const placeholder = {id:"video_capture", kind:"video", group:"static_subject", title:"Record or import video", tip:"Record a rigid subject, then review sampled frames.", optional:true};
 
@@ -27,6 +28,7 @@ function applyManifest(manifest) {
   select.replaceChildren();
   steps.forEach((s,i)=>{const option=document.createElement("option");option.value=i;option.textContent=s.title;select.append(option);});
   captureState.index=0;
+  updateBatchControls();
   $("videoStatus").textContent=manifest.frames.length ? manifest.frames.length+" raw frames · source "+manifest.sourceFps.toFixed(2)+" FPS · sampling capped at "+manifest.effectiveSamplingFps.toFixed(2)+" FPS" : "Choose FPS and open camera, or import a video.";
 }
 
@@ -38,12 +40,15 @@ async function ingest(blob,name) {
   captureState.busy=true; buttons();
   $("videoWorking").hidden=false;
   $("videoStatus").textContent="Saving original and extracting raw frames…";
+  let extracted=false;
   try {
     const response=await post("upload",data,true);
     applyManifest(await response.json());
+    extracted=true;
     render();
   } catch(e) { $("videoStatus").textContent=e.message; }
   finally { $("videoWorking").hidden=true;captureState.busy=false;buttons(); }
+  if(extracted && $("videoAutoBatch").checked) await processBatch(prepareFrame);
 }
 
 async function loadFrame() {
@@ -53,7 +58,16 @@ async function loadFrame() {
   captureState.busy=true;buttons();
   try {
     if(captureState.pending?.attempt)await eco("discard",{session:captureState.session,attempt:captureState.pending.attempt});
-    close();clearPreview();
+    close();
+    await prepareFrame(s);
+    await analyzeEdit();
+  }catch(e){status(e.message);}
+  finally{captureState.busy=false;buttons();}
+}
+
+async function prepareFrame(s) {
+    clearPreview();
+    captureState.box=null;
     const response=await post("frame",{session:captureState.session,step:s.id});
     const blob=await response.blob();
     showPreview(blob);captureState.editBlob=blob;resetLightState(blob);
@@ -61,10 +75,7 @@ async function loadFrame() {
     $( "studioPolygonEditor").hidden=false;
     try{captureState.capturedScene=await window.MouherScene.photo(blob);}catch(_){}
     drawPolygons();
-    try {await runMobile();await analyzeEdit();}
-    catch(e){status("Raw frame loaded. Edit the mask manually, then check quality: "+e.message);}
-  }catch(e){status(e.message);}
-  finally{captureState.busy=false;buttons();}
+    await runMobile();
 }
 
 export function bindVideoReview() {
@@ -80,6 +91,7 @@ export function bindVideoReview() {
   };
   if(format!=="video")return;
   $("videoControls").hidden=false;
+  bindBatch(prepareFrame);
 
   window.mouherRestoreVideo=async()=>applyManifest(await (await post("session",{session:captureState.session})).json());
   $("videoRecordFps").onchange=()=>{if(captureState.stream && !captureState.rec){close();status("Reopen camera to apply FPS.");}};

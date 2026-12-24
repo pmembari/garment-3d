@@ -140,6 +140,9 @@ export function buttons() {
     $("videoRecordFps").disabled = locked;
     $("videoSampleFps").disabled = locked;
     $("videoApproval").disabled = locked;
+    $("videoAutoBatch").disabled = locked;
+    $("videoBatchStart").disabled = locked || !captureState.db || s.kind !== "photo";
+    $("videoBatchStop").disabled = !captureState.videoBatchRunning;
     $("videoImport").disabled = locked || !captureState.db;
     $("videoLoadFrame").disabled = locked || s.kind !== "photo";
     $("studioNext").disabled = locked;

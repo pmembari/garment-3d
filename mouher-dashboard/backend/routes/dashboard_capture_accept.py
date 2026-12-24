@@ -222,7 +222,7 @@ def eco_accept():
                         "Automatic acceptance requires clean semantic QA and geometry"
                     )
                 if deferred and (
-                    not q.get("warnings")
+                    (not video_frame and not q.get("warnings"))
                     or d.get("autoApproved")
                     or d.get("manualApproved")
                 ):

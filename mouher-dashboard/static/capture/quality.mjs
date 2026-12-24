@@ -10,7 +10,7 @@ import { friendlyFailure, showQA, showSceneRows } from "./review.mjs";
 import { runMobile } from "./segmentation.mjs";
 import { captureState } from "./state.mjs";
 
-export async function analyzeEdit() {
+export async function analyzeEdit({ autoAccept = true } = {}) {
   if (!captureState.editBlob || captureState.draft.length)
     throw Error("Finish the polygon before checking quality");
   if (captureState.sourceBlob) {
@@ -83,7 +83,7 @@ export async function analyzeEdit() {
   );
   renderSemanticInspector();
   requestRender();
-  if (format === "video" && $("videoApproval").value !== "manual" && captureState.pending.passed && !captureState.pending.warnings.length) {
+  if (autoAccept && format === "video" && $("videoApproval").value !== "manual" && captureState.pending.passed && !captureState.pending.warnings.length) {
     const attempt = captureState.pending.attempt;
     const acceptWhenIdle = () => {
       if (captureState.pending?.attempt !== attempt || $("videoApproval").value === "manual") return;

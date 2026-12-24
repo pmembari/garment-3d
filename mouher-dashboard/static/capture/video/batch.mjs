@@ -1,0 +1,98 @@
+import { $, steps } from "../configuration.mjs";
+import { captureState, semanticEditor } from "../state.mjs";
+import { buttons, clearPreview, eco, render, status } from "../capture-ui.mjs";
+import { close } from "../camera-lifecycle.mjs";
+import { analyzeEdit } from "../quality.mjs";
+
+let stopRequested = false;
+let currentSession = null;
+const failures = new Map();
+
+export function updateBatchControls() {
+  if (currentSession !== captureState.session) {
+    currentSession = captureState.session;
+    failures.clear();
+  }
+  const frames = steps.filter(s => s.kind === "photo");
+  const saved = frames.filter(s => captureState.records.has(s.id));
+  const approved = saved.filter(s => captureState.records.get(s.id).state === "accepted").length;
+  const progress = $("videoBatchProgress");
+  progress.max = Math.max(1, frames.length);
+  progress.value = saved.length + frames.filter(s => !captureState.records.has(s.id) && failures.has(s.id)).length;
+  $("videoBatchStatus").textContent = progress.value + " / " + frames.length + " processed · " + approved + " approved · " + (saved.length-approved) + " to review · " + failures.size + " failed";
+  const list = $("videoBatchResults");
+  list.replaceChildren();
+  for (const s of frames) {
+    const record = captureState.records.get(s.id);
+    const item = document.createElement("li");
+    item.textContent = s.title + " — " + (record?.state === "accepted" ? "Approved" : record ? "Needs review" : failures.get(s.id) || "Not processed");
+    list.append(item);
+  }
+}
+
+export function bindBatch(prepareFrame) {
+  $("videoBatchStart").onclick = () => processBatch(prepareFrame);
+  $("videoBatchStop").onclick = () => {
+    stopRequested = true;
+    $("videoBatchStop").disabled = true;
+    status("Stopping after the current frame.");
+  };
+}
+
+export async function processBatch(prepareFrame) {
+  if (captureState.busy || captureState.rec?.state === "recording" || !captureState.db) return;
+  const frames = steps.filter(s => s.kind === "photo");
+  if (!frames.length) return;
+  if (captureState.editBlob && captureState.dirty && !confirm("Discard unsaved edits before batch processing?")) return;
+  const mode = $("videoApproval").value;
+  stopRequested = false;
+  captureState.videoBatchRunning = true;
+  captureState.busy = true;
+  close();
+  buttons();
+  updateBatchControls();
+  try {
+    if (captureState.pending?.attempt) await eco("discard", {session:captureState.session, attempt:captureState.pending.attempt});
+    clearPreview();
+    for (const s of frames) {
+      if (stopRequested) break;
+      if (captureState.records.has(s.id)) continue;
+      failures.delete(s.id);
+      captureState.index = steps.indexOf(s);
+      $("studioStep").value = String(captureState.index);
+      status("AI processing " + s.title);
+      try {
+        await prepareFrame(s);
+        await analyzeEdit({autoAccept:false});
+        const p = captureState.pending;
+        if (!p?.passed || !p.attempt) throw Error("QA failed; review raw frame");
+        const auto = mode !== "manual" && !p.warnings.length;
+        const result = await eco("accept", {
+          session:captureState.session, step:s.id, attempt:p.attempt,
+          manualApproved:false, autoApproved:auto, deferReview:!auto,
+          annotationState:semanticEditor.export(), annotationRevision:captureState.annotationRevision
+        });
+        captureState.records.set(s.id,result.record);
+        captureState.pending = null;
+      } catch (e) {
+        failures.set(s.id, e.message);
+        if (captureState.pending?.attempt) {
+          await eco("discard", {session:captureState.session, attempt:captureState.pending.attempt}).catch(()=>{});
+        }
+      }
+      clearPreview();
+      updateBatchControls();
+      await new Promise(resolve => setTimeout(resolve,0));
+    }
+  } catch(e) { status(e.message); }
+  finally {
+    captureState.videoBatchRunning=false;
+    captureState.busy=false;
+    const index=steps.findIndex(s=>captureState.records.get(s.id)?.state==="review_pending");
+    if(index>=0) captureState.index=index;
+    render();
+    updateBatchControls();
+    buttons();
+    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : "Batch finished. Review results and export approved frames.");
+  }
+}

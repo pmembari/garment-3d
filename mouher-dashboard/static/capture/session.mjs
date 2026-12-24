@@ -176,7 +176,7 @@ export function bindSession() {
         captureFormat: format,
         detail,
         maskRequired: true,
-        anglesAreTargets: true,
+        anglesAreTargets: format !== "video",
         missingRequired: steps
           .filter((s) => !captureState.records.has(s.id))
           .map((s) => s.id),

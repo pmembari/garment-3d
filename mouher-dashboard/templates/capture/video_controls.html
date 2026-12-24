@@ -6,6 +6,11 @@
   <label>Or import a video <input id="videoFile" type="file" accept="video/*"></label>
   <button id="videoImport" type="button" disabled>Extract raw frames</button>
   <label>Frame approval <select id="videoApproval"><option value="manual">Manual review</option><option value="automatic">Automatic (clean QA only)</option><option value="hybrid" selected>Hybrid (review warnings)</option></select></label>
+  <label><input id="videoAutoBatch" type="checkbox" checked> Automatically process frames after extraction</label>
+  <div class="actions"><button id="videoBatchStart" type="button" disabled>Process / resume remaining frames</button><button id="videoBatchStop" type="button" disabled>Stop processing</button></div>
+  <progress id="videoBatchProgress" max="1" value="0" style="width:100%"></progress>
+  <p id="videoBatchStatus" role="status">No frames processed yet.</p>
+  <details><summary>Frame processing results</summary><ul id="videoBatchResults"></ul></details>
   <p id="videoRecordingStats" aria-live="off">Camera off</p>
   <progress id="videoWorking" hidden style="width:100%"></progress>
   <p id="videoStatus" role="status">Open camera after selecting FPS. Max 999 sampled frames per clip.</p>

@@ -177,7 +177,7 @@ export async function reviewSaved(step) {
     if (d.record.state === "review_pending") {
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = "Approve saved warnings";
+      b.textContent = "Approve saved frame";
       b.onclick = async () => {
         if (!confirm("Approve this saved frame and its warnings?")) return;
         try {
