@@ -18,6 +18,7 @@ MODELS = {
     "selfie.tflite": "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite",
     "human.tflite": "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite",
 }
+MODELS["face_landmarker.task"] = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
 REQUIRED = ["vision_bundle.mjs", "wasm/vision_wasm_internal.js",
             "wasm/vision_wasm_internal.wasm", "wasm/vision_wasm_nosimd_internal.js",
             "wasm/vision_wasm_nosimd_internal.wasm", *MODELS]
@@ -34,6 +35,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 def validate_file(name, data):
+    if name.endswith(".task") and (len(data)<1024 or b"PK\x03\x04" not in data[:16]):
+        raise ValueError("Invalid MediaPipe task bundle: "+name)
     if name.endswith(".wasm") and not data.startswith(b"\x00asm"):
         raise ValueError("Invalid WASM: "+name)
     if name.endswith(".tflite") and data[4:8]!=b"TFL3":

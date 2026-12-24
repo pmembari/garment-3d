@@ -15,7 +15,7 @@ class MobileAssetTests(unittest.TestCase):
             root=Path(d); hashes={}
             for name in assets.REQUIRED:
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True)
-                data=b"\x00asm"+b"0"*100 if name.endswith(".wasm") else b"\x00\x00\x00\x00TFL3"+b"0"*100 if name.endswith(".tflite") else b"x"*1200
+                data=b"\x00asm"+b"0"*100 if name.endswith(".wasm") else b"\x00\x00\x00\x00TFL3"+b"0"*100 if name.endswith(".tflite") else b"PK\x03\x04"+b"x"*1200 if name.endswith(".task") else b"x"*1200
                 p.write_bytes(data);hashes[name]=assets.digest(data)
             (root/"manifest.json").write_text(json.dumps({"version":assets.VERSION,"sha256":hashes}))
             self.assertTrue(assets.ready(root))

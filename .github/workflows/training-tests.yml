@@ -35,3 +35,5 @@ jobs:
         run: node --check mouher-dashboard/static/capture-studio.js
       - name: Check mobile model adapter syntax
         run: node --check mouher-dashboard/static/mobile-segmentation.js
+      - name: Test live pose guidance
+        run: node --test tests/test_live_pose.cjs
