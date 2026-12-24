@@ -216,16 +216,56 @@ def _validate_options(data):
     return mode, float(margin), steps, annotation_ids, class_ids
 
 
+def _output_options(data):
+    defaults = {
+        "exportForeground": True,
+        "exportCrops": True,
+        "includeOriginalImages": False,
+        "exportBackground": False,
+        "includeMasks": True,
+        "includeAnnotations": True,
+    }
+    options = {key: data.get(key, value) for key, value in defaults.items()}
+    if any(type(value) is not bool for value in options.values()):
+        raise ValueError("Export options must be booleans")
+    treatment = data.get("backgroundTreatment", "transparent")
+    if treatment not in ("transparent", "black", "white", "original"):
+        raise ValueError("Invalid background treatment")
+    if not any(options[key] for key in ("exportForeground", "exportCrops")):
+        raise ValueError("Choose at least one foreground image output")
+    options["backgroundTreatment"] = treatment
+    return options
+
+
+def foreground_pixels(image, mask, treatment="transparent"):
+    """Extract actual color pixels; never retain hidden background RGB."""
+    selected = mask > 0
+    if treatment == "original":
+        return image.copy()
+    if treatment == "transparent":
+        result = cv2.cvtColor(image, cv2.COLOR_BGR2BGRA)
+        result[~selected] = 0
+        result[:, :, 3] = selected.astype(np.uint8) * 255
+        return result
+    result = image.copy()
+    result[~selected] = 255 if treatment == "white" else 0
+    return result
+
+
 def extract_session(root, data):
     """Extract selected masks and crops into ``root/exports/<id>``."""
     root = Path(root)
     mode, margin, selected_steps, annotation_ids, class_ids = (
         _validate_options(data)
     )
+    options = _output_options(data)
     rows = [
         row
         for row in dataset_records(root)
-        if row.get("kind") == "photo" and row.get("state") == "accepted"
+        if row.get("kind") == "photo"
+        and row.get("state") == "accepted"
+        and row.get("manualApproved") is True
+        and row.get("quality", {}).get("passed") is True
     ]
     if selected_steps is not None:
         wanted = set(selected_steps)
@@ -235,8 +275,18 @@ def extract_session(root, data):
 
     export_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     out = root / "exports" / export_id
-    for sub in ("crops", "masks", "full-masks", "foreground", "annotations"):
-        (out / sub).mkdir(parents=True, exist_ok=True)
+    directories = {
+        "foreground": options["exportForeground"],
+        "crops": options["exportCrops"],
+        "masks": options["includeMasks"],
+        "full-masks": options["includeMasks"],
+        "annotations": options["includeAnnotations"],
+        "originals": options["includeOriginalImages"],
+        "background": options["exportBackground"],
+    }
+    for sub, enabled in directories.items():
+        if enabled:
+            (out / sub).mkdir(parents=True, exist_ok=True)
     frames = []
     skipped = []
     used_names = set()
@@ -276,9 +326,7 @@ def extract_session(root, data):
                 x1 = min(width, int(xs.max()) + 1 + pad)
                 y1 = min(height, int(ys.max()) + 1 + pad)
                 crop_mask = mask[y0:y1, x0:x1]
-                crop_image = image[y0:y1, x0:x1]
-                rgba = cv2.cvtColor(crop_image, cv2.COLOR_BGR2BGRA)
-                rgba[:, :, 3] = crop_mask
+                extracted = foreground_pixels(image, mask, options["backgroundTreatment"])
                 frame_id = row.get("frameId") or Path(image_rel).stem
                 frame_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(frame_id))
                 name = frame_id
@@ -287,12 +335,28 @@ def extract_session(root, data):
                     name = frame_id + "-" + str(suffix)
                     suffix += 1
                 used_names.add(name)
-                atomic_write(out / "crops" / (name + ".jpg"), _jpg_bytes(crop_image))
-                atomic_write(out / "masks" / (name + ".png"), _png_bytes(crop_mask))
-                atomic_write(out / "full-masks" / (name + ".png"), _png_bytes(mask))
-                atomic_write(out / "foreground" / (name + ".png"), _png_bytes(rgba))
+                paths = {}
+                def save_png(key, directory, pixels):
+                    relative = directory + "/" + name + ".png"
+                    atomic_write(out / relative, _png_bytes(pixels))
+                    paths[key] = relative
+
+                if options["exportForeground"]:
+                    save_png("foreground", "foreground", extracted)
+                if options["exportCrops"]:
+                    save_png("crop", "crops", extracted[y0:y1, x0:x1])
+                if options["includeMasks"]:
+                    save_png("mask", "masks", crop_mask)
+                    save_png("fullMask", "full-masks", mask)
+                if options["includeOriginalImages"]:
+                    relative = "originals/" + name + image_path.suffix.lower()
+                    atomic_write(out / relative, image_path.read_bytes())
+                    paths["original"] = relative
+                if options["exportBackground"]:
+                    save_png("background", "background",
+                             foreground_pixels(image, np.where(mask > 0, 0, 255).astype(np.uint8)))
                 annotations_rel = None
-                if exported_state is not None:
+                if options["includeAnnotations"] and exported_state is not None:
                     annotations_rel = "annotations/" + name + ".json"
                     atomic_write(
                         out / annotations_rel,
@@ -304,10 +368,9 @@ def extract_session(root, data):
                         "frameId": frame_id,
                         "name": name,
                         "source": image_rel,
-                        "crop": "crops/" + name + ".jpg",
-                        "mask": "masks/" + name + ".png",
-                        "fullMask": "full-masks/" + name + ".png",
-                        "foreground": "foreground/" + name + ".png",
+                        **paths,
+                        "originalWidth": width,
+                        "originalHeight": height,
                         "annotations": annotations_rel,
                         "cropRect": {
                             "x": x0,
@@ -335,7 +398,9 @@ def extract_session(root, data):
                 + (": " + reasons if reasons else "")
             )
         manifest = {
-            "version": 1,
+            "version": 2,
+            "options": options,
+            "annotationCoordinateSystem": "normalized-original-image",
             "session": root.name,
             "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "mode": mode,

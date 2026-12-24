@@ -2037,7 +2037,16 @@
           return;
         }
         const mode = $("extractMode").value;
-        const options = { session, mode, margin };
+        const options = {
+          session, mode, margin,
+          backgroundTreatment: $("extractBackgroundTreatment").value,
+          exportForeground: $("extractFullImage").checked,
+          exportCrops: $("extractCroppedImage").checked,
+          includeOriginalImages: $("extractOriginals").checked,
+          exportBackground: $("extractBackground").checked,
+          includeMasks: $("extractMasks").checked,
+          includeAnnotations: $("extractAnnotations").checked,
+        };
         let scope = $("extractScope").value;
         if (mode === "selected") {
           const selectedId = semanticEditor.selectedAnnotationId;

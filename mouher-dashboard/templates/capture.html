@@ -650,9 +650,9 @@
                       <option value="current">Current frame only</option>
                     </select></label>
                   <label>Foreground <select id="extractMode">
-                      <option value="annotations" selected>Annotation polygons only (follows drawn shapes)</option>
+                      <option value="annotations">Annotation polygons only (follows drawn shapes)</option>
                       <option value="selected">Selected annotation only (current frame)</option>
-                      <option value="subject">Subject foreground (base + annotations)</option>
+                      <option value="subject" selected>Subject foreground (base + annotations)</option>
                       <option value="foreground">All foreground classes (base + annotations)</option>
                       <option value="class">Selected class (base + annotations)</option>
                     </select></label>
@@ -662,7 +662,20 @@
                   <p class="annotation-region-note">Annotation-only extraction ignores the automatic base mask
                     outside the drawn polygons/brushes. Select a polygon in Annotation Layers to extract only
                     that layer.</p>
-                  <button id="annotationExtract" type="button">Extract masks + cropped images</button>
+                  <label>Background treatment <select id="extractBackgroundTreatment">
+                    <option value="transparent">Remove (transparent PNG)</option>
+                    <option value="black">Replace with black</option>
+                    <option value="white">Replace with white</option>
+                    <option value="original">Keep original background</option>
+                  </select></label>
+                  <label><input id="extractFullImage" type="checkbox" checked> Full-frame foreground image</label>
+                  <label><input id="extractCroppedImage" type="checkbox" checked> Cropped foreground image</label>
+                  <label><input id="extractOriginals" type="checkbox"> Include original images</label>
+                  <label><input id="extractBackground" type="checkbox"> Include isolated background</label>
+                  <label><input id="extractMasks" type="checkbox" checked> Include binary masks</label>
+                  <label><input id="extractAnnotations" type="checkbox" checked> Include annotation state</label>
+                  <p class="annotation-region-note">Only manually approved QA-passed frames are exported. Raw captures remain unchanged.</p>
+                  <button id="annotationExtract" type="button">Export foreground dataset</button>
                   <p id="annotationExtractStatus" class="annotation-region-note" role="status"></p>
                 </details>
                 <details class="annotation-panel annotation-qa">
@@ -861,7 +874,7 @@
   <script src="/static/scene-tracking.js?v=1" defer></script>
   <script src="/static/light-adjust.js?v=1" defer></script>
   <script src="/static/semantic-annotation.js?v=2.0.0" defer></script>
-  <script src="/static/capture-studio.js?v=12.0.0" defer></script>
+  <script src="/static/capture-studio.js?v=foreground-export-2" defer></script>
   <script>document.addEventListener("DOMContentLoaded", () => { const shell = document.getElementById("annotationShell"); function sync() { const l = !shell.classList.contains("hide-tools"), r = !shell.classList.contains("hide-inspector"); document.getElementById("annotationToggleTools").setAttribute("aria-pressed", String(l)); document.getElementById("annotationToggleInspector").setAttribute("aria-pressed", String(r)); document.getElementById("annotationFocus").setAttribute("aria-pressed", String(!l && !r)); } document.getElementById("annotationToggleTools").onclick = () => { shell.classList.toggle("hide-tools"); sync() }; document.getElementById("annotationToggleInspector").onclick = () => { shell.classList.toggle("hide-inspector"); sync() }; document.getElementById("annotationFocus").onclick = () => { const on = !(shell.classList.contains("hide-tools") && shell.classList.contains("hide-inspector")); shell.classList.toggle("hide-tools", on); shell.classList.toggle("hide-inspector", on); sync() }; document.getElementById("annotationPanelWidth").oninput = e => shell.style.setProperty("--inspector-width", Math.min(Number(e.target.value), Math.max(200, shell.clientWidth * .42)) + "px"); document.getElementById("annotationQAToggle").onclick = e => { const el = document.getElementById("annotationQABadges"); el.hidden = !el.hidden; e.currentTarget.setAttribute("aria-expanded", String(!el.hidden)) }; });</script>
 </body>
 
