@@ -2,7 +2,10 @@
   <h3>Full HD video recording and raw frame review</h3>
   <p><strong>1920 × 1080 required.</strong> Camera must support the selected frame rate. Raw frames retain full resolution; no upscaling or downscaling.</p>
   <label>Recording FPS <select id="videoRecordFps"><option>30</option><option>60</option></select></label>
-  <label>Sampling FPS <select id="videoSampleFps"><option>1</option><option selected>5</option><option>15</option><option>30</option><option>60</option></select></label>
+  <label>Sampling FPS <select id="videoSampleFps"><option>0.5</option><option>1</option><option>2</option><option>3</option><option selected>5</option><option>10</option><option>15</option><option>20</option><option>25</option><option>30</option><option>60</option><option value="custom">Custom FPS</option></select></label>
+  <label id="videoCustomWrap" hidden>Custom sampling FPS <input id="videoCustomFps" type="number" min="0.1" max="60" step="any" value="2"></label>
+  <button id="videoResample" type="button" disabled>Resample existing video (new session)</button>
+  <p id="videoPreviousSession" role="status"></p>
   <div class="actions"><button id="videoStart" type="button" class="primary" disabled>Start recording</button><button id="videoStop" type="button" disabled>Stop recording</button></div>
   <label>Or import a video <input id="videoFile" type="file" accept="video/*"></label>
   <button id="videoImport" type="button" disabled>Extract raw frames</button>

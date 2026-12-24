@@ -141,6 +141,8 @@ export function buttons() {
     $("videoStop").disabled = !active;
     $("videoRecordFps").disabled = locked;
     $("videoSampleFps").disabled = locked;
+    $("videoCustomFps").disabled = locked;
+    $("videoResample").disabled = locked || !captureState.db || s.kind !== "photo";
     $("videoApproval").disabled = locked;
     $("videoAutoBatch").disabled = locked;
     $("videoBatchStart").disabled = locked || !captureState.db || s.kind !== "photo";

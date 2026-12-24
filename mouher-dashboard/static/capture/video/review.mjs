@@ -1,4 +1,4 @@
-import { $, format, steps, token, video } from "../configuration.mjs";
+import { $, configKey, format, steps, token, video } from "../configuration.mjs";
 import { captureState } from "../state.mjs";
 import { buttons, cameraReady, clearPreview, eco, render, showPreview, status } from "../capture-ui.mjs";
 import { close } from "../camera-lifecycle.mjs";
@@ -20,7 +20,20 @@ async function post(endpoint, data, multipart=false) {
   return response;
 }
 
+function samplingValue() {
+  const value = Number($("videoSampleFps").value === "custom" ? $("videoCustomFps").value : $("videoSampleFps").value);
+  if (!Number.isFinite(value) || value < 0.1 || value > 60) throw Error("Sampling FPS must be between 0.1 and 60.");
+  return value;
+}
+
 function applyManifest(manifest) {
+  if (manifest.frames.length) {
+    const value = String(manifest.requestedSamplingFps ?? manifest.effectiveSamplingFps);
+    const select = $("videoSampleFps");
+    select.value = [...select.options].some(o => o.value === value) ? value : "custom";
+    $("videoCustomFps").value = value;
+    $("videoCustomWrap").hidden = select.value !== "custom";
+  }
   steps.splice(0,steps.length,...(manifest.frames.length ? manifest.frames.map((f,i)=>({
     id:f.step, kind:"photo", group:"static_subject", title:"Frame "+(i+1)+" · "+f.timestamp.toFixed(3)+" s",
     tip:"Review foreground classes and approve only useful frames. Geometry is not verified.", optional:true
@@ -30,13 +43,15 @@ function applyManifest(manifest) {
   steps.forEach((s,i)=>{const option=document.createElement("option");option.value=i;option.textContent=s.title;select.append(option);});
   captureState.index=0;
   updateBatchControls();
-  $("videoStatus").textContent=manifest.frames.length ? manifest.frames.length+" raw frames · "+(manifest.width && manifest.height ? manifest.width+"×"+manifest.height : "legacy resolution not verified")+" · source "+manifest.sourceFps.toFixed(2)+" FPS · sampling capped at "+manifest.effectiveSamplingFps.toFixed(2)+" FPS" : "Choose FPS and open camera, or import a video.";
+  $("videoStatus").textContent=manifest.frames.length ? manifest.frames.length+" raw frames · "+(manifest.width && manifest.height ? manifest.width+"×"+manifest.height : "legacy resolution not verified")+" · source "+manifest.sourceFps.toFixed(2)+" FPS · requested sampling "+(manifest.requestedSamplingFps ?? manifest.effectiveSamplingFps)+" FPS · target "+manifest.effectiveSamplingFps.toFixed(2)+" FPS" : "Choose FPS and open camera, or import a video.";
 }
 
 async function ingest(blob,name) {
+  let sampling;
+  try { sampling = samplingValue(); } catch(e) { $("videoStatus").textContent=e.message; return; }
   const data=new FormData();
   data.append("session",captureState.session);
-  data.append("sampling",$("videoSampleFps").value);
+  data.append("sampling",String(sampling));
   data.append("video",blob,name);
   captureState.busy=true; buttons();
   $("videoWorking").hidden=false;
@@ -79,6 +94,32 @@ async function prepareFrame(s) {
     await runMobile();
 }
 
+async function resample() {
+  if(captureState.busy || captureState.rec?.state==="recording" || steps[0].kind!=="photo") return;
+  let sampling;
+  try { sampling=samplingValue(); } catch(e) { $("videoStatus").textContent=e.message; return; }
+  const oldSession=captureState.session;
+  if(!confirm("Create a new session at "+sampling+" FPS? Existing frames, masks and exports remain in "+oldSession+". Unsaved editor changes will not be transferred."))return;
+  captureState.busy=true;
+  close();
+  buttons();
+  $("videoWorking").hidden=false;
+  $("videoStatus").textContent="Resampling original video into a new session…";
+  let success=false;
+  try {
+    const result=await (await post("resample",{session:oldSession,sampling})).json();
+    localStorage.setItem("mouherGeometrySession-"+configKey,result.session);
+    captureState.session=result.session;
+    captureState.records.clear();
+    applyManifest(result.manifest);
+    render();
+    $("videoPreviousSession").textContent="Previous session preserved: "+oldSession+" · Current: "+result.session;
+    success=true;
+  } catch(e) { $("videoStatus").textContent=e.message; }
+  finally { $("videoWorking").hidden=true;captureState.busy=false;buttons(); }
+  if(success && $("videoAutoBatch").checked) await processBatch(prepareFrame);
+}
+
 export function bindVideoReview() {
   $("switchVideoMode").textContent=format==="video"?"Switch to photo capture":"Switch to video recording";
   $("switchVideoMode").onclick=()=>{
@@ -93,12 +134,15 @@ export function bindVideoReview() {
   if(format!=="video")return;
   $("videoControls").hidden=false;
   bindBatch(prepareFrame);
+  $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};
+  $("videoResample").onclick=resample;
 
   window.mouherRestoreVideo=async()=>applyManifest(await (await post("session",{session:captureState.session})).json());
   $("videoRecordFps").onchange=()=>{if(captureState.stream && !captureState.rec){close();status("Reopen camera to apply FPS.");}};
   $("videoStart").onclick=()=>{
     if(!cameraReady() || captureState.busy)return;
     try{
+      samplingValue();
       if(steps[0].kind!=="video")throw Error("Start a new session before recording another clip.");
       const track=captureState.stream.getVideoTracks()[0];
       const requested=Number($("videoRecordFps").value);

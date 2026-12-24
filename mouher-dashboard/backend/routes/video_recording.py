@@ -3,6 +3,7 @@ import json
 import math
 import shutil
 import tempfile
+import uuid
 from pathlib import Path
 import cv2
 from flask import request, jsonify, send_file
@@ -12,7 +13,20 @@ MAX_FRAMES = 999
 FULL_HD = (1920, 1080)
 
 
+def parse_sampling(value):
+    if isinstance(value, bool):
+        raise ValueError("Invalid sampling FPS")
+    try:
+        fps = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("Sampling FPS must be between 0.1 and 60") from None
+    if not math.isfinite(fps) or not 0.1 <= fps <= 60:
+        raise ValueError("Sampling FPS must be between 0.1 and 60")
+    return fps
+
+
 def extract_video(source, directory, sampling):
+    sampling = parse_sampling(sampling)
     cap = cv2.VideoCapture(str(source))
     try:
         fps = float(cap.get(cv2.CAP_PROP_FPS))
@@ -55,9 +69,7 @@ def register(app, eco_path):
             if request.content_length is None or request.content_length > MAX_BYTES:
                 return jsonify(error="Video exceeds 250 MiB request limit"), 413
             root = eco_path(request.form.get("session"))
-            sampling = int(request.form.get("sampling", "30"))
-            if sampling not in (1, 5, 15, 30, 60):
-                raise ValueError("Invalid sampling FPS")
+            sampling = parse_sampling(request.form.get("sampling", "30"))
             item = request.files["video"]
             suffix = Path(item.filename or "").suffix.lower()
             if suffix not in (".webm", ".mp4", ".mov", ".m4v", ".avi"):
@@ -76,6 +88,36 @@ def register(app, eco_path):
                 staging.rename(root / "video")
             return jsonify(manifest)
         except (ValueError, OSError, KeyError) as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/api/capture/video/resample")
+    def video_resample():
+        destination = None
+        try:
+            data = request.get_json() or {}
+            source_root = eco_path(data.get("session"))
+            sampling = parse_sampling(data.get("sampling"))
+            source_dir = source_root / "video"
+            old = json.loads((source_dir / "manifest.json").read_text())
+            original = old.get("original", "")
+            if original not in {"original" + ext for ext in (".webm", ".mp4", ".mov", ".m4v", ".avi")}:
+                raise ValueError("Invalid original video reference")
+            session = str(uuid.uuid4())
+            new_root = eco_path(session)
+            new_root.mkdir(parents=True, exist_ok=False)
+            destination = new_root
+            with tempfile.TemporaryDirectory(dir=new_root) as temp:
+                staging = Path(temp) / "video"
+                staging.mkdir()
+                shutil.copy2(source_dir / original, staging / original)
+                manifest = extract_video(staging / original, staging / "frames", sampling)
+                manifest.update(original=original, parentSession=source_root.name)
+                (staging / "manifest.json").write_text(json.dumps(manifest, indent=2))
+                staging.rename(new_root / "video")
+            return jsonify(session=session, manifest=manifest)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            if destination is not None:
+                shutil.rmtree(destination, ignore_errors=True)
             return jsonify(error=str(exc)), 400
 
     @app.post("/api/capture/video/session")
