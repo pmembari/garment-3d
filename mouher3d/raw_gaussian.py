@@ -135,14 +135,14 @@ def _geometry_ready(dst, names, key):
             and (sparse / "images.txt").is_file())
 
 
-def geometry(root, product, names, neighbors=10):
+def geometry(root, product, names, neighbors=10, *, mask_dir=None):
     dst = root / product
     plan = read_json(dst / "checkpoints/mouher3d/raw_frames.json", {})
     if not plan:
         raise RuntimeError("Raw frames manifest missing")
     if not (2 <= neighbors <= 100):
         raise ValueError("neighbors must be 2..100")
-    key = fingerprint(plan["key"], names, neighbors, SCHEMA, "colmap")
+    key = fingerprint(plan["key"], names, neighbors, SCHEMA, "colmap", "masked" if mask_dir else "unmasked") if mask_dir else fingerprint(plan["key"], names, neighbors, SCHEMA, "colmap")
     if _geometry_ready(dst, names, key):
         print("[SKIP] RAW COLMAP existing valid geometry", flush=True)
         return read_json(dst / "06_geometry/validation.json", {})
@@ -167,7 +167,7 @@ def geometry(root, product, names, neighbors=10):
         db = tmp / "database.db"
         _run(["colmap", "feature_extractor", "--database_path", db,
               "--image_path", images, "--ImageReader.single_camera", "1",
-              "--SiftExtraction.use_gpu", "0"])
+              "--SiftExtraction.use_gpu", "0"] + (["--ImageReader.mask_path", mask_dir] if mask_dir else []))
         _run(["colmap", "sequential_matcher", "--database_path", db,
               "--SiftMatching.use_gpu", "0", "--SequentialMatching.overlap",
               str(neighbors), "--SequentialMatching.loop_detection", "0"])
@@ -254,7 +254,7 @@ def dataset(root, product, report):
     return names
 
 
-def train(root, product, registered, iterations, max_jobs, heartbeat):
+def train(root, product, registered, iterations, max_jobs, heartbeat, *, masked=False):
     dst = root / product
     ply_files = sorted((dst / "09_web_export").rglob("splat.ply"))
     if ply_files and any(f.stat().st_size > 0 for f in ply_files):
@@ -271,7 +271,7 @@ def train(root, product, registered, iterations, max_jobs, heartbeat):
     _run([py, "-u", "-m", "mouher3d.training",
           "--root", root, "--product", product,
           "--iterations", iterations, "--max-jobs", max_jobs,
-          "--heartbeat", heartbeat, "--export", "--raw-all-frames"], cwd=repo, env=env)
+          "--heartbeat", heartbeat, "--export", "--raw-all-frames"] + (["--foreground-v3"] if masked else []), cwd=repo, env=env)
 
 
 def run(args):

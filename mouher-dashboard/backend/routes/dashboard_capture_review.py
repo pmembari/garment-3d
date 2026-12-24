@@ -95,7 +95,11 @@ def eco_extract():
 
         with capture_qa_lock:
             migrate_dataset(root)
-            result = extract_session(root, d)
+            if d.get("prepareGaussian") is True:
+                from backend.capture.gaussian_export import prepare_gaussian
+                result = prepare_gaussian(root, d)
+            else:
+                result = extract_session(root, d)
         return jsonify(result)
     except Exception as e:
         return jsonify(error=str(e)), 400

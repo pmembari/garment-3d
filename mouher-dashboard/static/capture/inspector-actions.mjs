@@ -21,6 +21,7 @@ export function initializeSemanticInspector() {
       const mode = $("extractMode").value;
       const options = {
         session: captureState.session, mode, margin,
+        prepareGaussian: $("extractGaussian").checked,
         backgroundTreatment: $("extractBackgroundTreatment").value,
         exportForeground: $("extractFullImage").checked,
         exportCrops: $("extractCroppedImage").checked,
@@ -92,7 +93,7 @@ export function initializeSemanticInspector() {
           ": " +
           result.path;
         status(message);
-        if (statusNode) statusNode.textContent = message;
+        if (statusNode) statusNode.textContent = message + (result.trainingPath ? " | Gaussian input: " + result.trainingPath : "");
       } catch (error) {
         status(error.message);
         if (statusNode) statusNode.textContent = error.message;

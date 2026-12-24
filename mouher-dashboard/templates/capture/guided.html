@@ -303,6 +303,7 @@
                   <label><input id="extractMasks" type="checkbox" checked> Include binary masks</label>
                   <label><input id="extractAnnotations" type="checkbox" checked> Include annotation state</label>
                   <p class="annotation-region-note">Only manually approved QA-passed frames are exported. Raw captures remain unchanged.</p>
+                  <label><input id="extractGaussian" type="checkbox"> Prepare Gaussian Splatting dataset (shared crop, JPEG + masks)</label>
                   <button id="annotationExtract" type="button">Export foreground dataset</button>
                   <p id="annotationExtractStatus" class="annotation-region-note" role="status"></p>
                 </details>

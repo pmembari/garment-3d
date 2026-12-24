@@ -387,7 +387,7 @@ def main(argv=None):
         raise RuntimeError("Raw Gaussian dataset requires --raw-all-frames")
     if args.foreground_v3:
         foreground_manifest = read_json(root / "07_training/v3_manifest.json", {})
-        if foreground_manifest.get("selected") != selected or not foreground_manifest.get("reuse_v2_poses"):
+        if foreground_manifest.get("selected") != selected or not (foreground_manifest.get("reuse_v2_poses") or foreground_manifest.get("cropped_poses")):
             raise RuntimeError("Missing or stale V3 foreground manifest")
         for name in selected:
             if not (dataset / "masks" / (Path(name).stem + ".png")).is_file():
