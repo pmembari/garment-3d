@@ -294,7 +294,7 @@ def dataset_eco(ident):
         if m.get("captureMethod") not in ("orbit","turntable"):raise ValueError("Invalid capture method")
         sources=[]
         for r in m["steps"]:
-            if r.get("kind")!="photo" or r.get("state")!="accepted" or r.get("manualApproved") is not True or not r.get("quality",{}).get("passed"):continue
+            if r.get("kind")!="photo" or r.get("state")!="accepted" or (r.get("manualApproved") is not True and r.get("autoApproved") is not True) or not r.get("quality",{}).get("passed"):continue
             for key in ("file","mask"):
                 if Path(r[key]).name!=r[key]:raise ValueError("Invalid filename")
             sources.append((root/r["file"],root/r["mask"],r["step"]))

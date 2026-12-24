@@ -463,7 +463,7 @@ def capture_subject_quality():
             raise ValueError('Invalid photo step')
         if q['passed']:
             from capture_geometry import evaluate
-            q['geometry']=evaluate(root,step,image,mask)
+            q['geometry']=evaluate(root,step,image,mask,base64.b64decode(sidecars['semantic']) if q.get('capture_target')=='head' and 'semantic' in sidecars else None)
             if not q['geometry']['passed']:
                 if q['geometry'].get('duplicate_suspected') is False:
                     q.setdefault('warnings',[]).append('geometry')
@@ -504,25 +504,28 @@ def eco_accept():
                 q=json.loads((folder/'quality.json').read_text())
                 if not q['passed'] or q.get('step')!=step:
                     raise ValueError('Photo or geometric quality failed; capture this view again')
-                if d.get('manualApproved') is not True and d.get('autoApproved') is not True:
+                deferred=d.get('deferReview') is True
+                if d.get('manualApproved') is not True and d.get('autoApproved') is not True and not deferred:
                     raise ValueError('Final manual approval required')
                 from capture_geometry import evaluate, prior_steps
                 # Re-evaluate against current references under the same lock.
                 image=(folder/'original.jpg').read_bytes()
                 mask=(folder/'mask.png').read_bytes()
-                q['geometry']=evaluate(root,step,image,mask)
+                q['geometry']=evaluate(root,step,image,mask,(folder/'semantic.png').read_bytes() if q.get('capture_target')=='head' and (folder/'semantic.png').exists() else None)
                 if not q['geometry']['passed']:
                     if q['geometry'].get('duplicate_suspected') is not False:
                         raise ValueError('Duplicate or unverified geometry; retake this view')
                     if 'geometry' not in q.setdefault('warnings',[]):q['warnings'].append('geometry')
                 if d.get('autoApproved') is True and (q.get('warnings') or not q.get('geometry',{}).get('passed') or q.get('mask_schema')!='roi-v2'):
                     raise ValueError('Automatic acceptance requires clean semantic QA and geometry')
-                if q.get('warnings') and d.get('warningsApproved') is not True:
+                if deferred and (not q.get('warnings') or d.get('autoApproved') or d.get('manualApproved')):
+                    raise ValueError('Deferred review requires unresolved warnings')
+                if q.get('warnings') and d.get('warningsApproved') is not True and not deferred:
                     raise ValueError('Explicit warning approval required')
                 q['warningsApproved']=bool(q.get('warnings') and d.get('warningsApproved'))
                 old_path=record_path(root,step)
                 old=json.loads(old_path.read_text()) if old_path.exists() else None
-                record={'step':step,'state':'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':d.get('manualApproved') is True,'autoApproved':d.get('autoApproved') is True}
+                record={'step':step,'state':'review_pending' if deferred else 'accepted','kind':'photo','group':'static_subject','quality':q,'file':step+'.jpg','mask':step+'.jpg.png','targetAngle':d.get('targetAngle'),'elevation':d.get('elevation'),'manualApproved':d.get('manualApproved') is True,'autoApproved':d.get('autoApproved') is True}
                 record['maskLayers']={name:step+'.'+name+'.png' for name in ('semantic','ignore','trimap','alpha') if (folder/(name+'.png')).is_file()}
                 pose=d.get('estimatedPose')
                 if isinstance(pose,dict) and pose.get('profile') in ('relaxed','balanced','precision') and all(type(pose.get(k)) in (int,float) and -180<=pose[k]<=180 for k in ('yaw','pitch','roll')):
@@ -544,17 +547,19 @@ def eco_accept():
                     rows=[r for r in dataset_records(root) if r.get('kind')=='photo']
                     for r in rows:
                         if r['step']==step:continue
-                        for name in (r['file'],r['mask']):
+                        for name in (r['file'],r['mask'],*r.get('maskLayers',{}).values()):
                             (stage/name).parent.mkdir(parents=True,exist_ok=True)
                             (stage/name).hardlink_to(root/name)
                         write_record(stage,r)
                     dataset_copy(folder/'original.jpg',stage/record['file'])
                     dataset_copy(folder/'mask.png',stage/record['mask'])
+                    for name,dest in record['maskLayers'].items():dataset_copy(folder/(name+'.png'),stage/dest)
                     write_record(stage,record)
                     following=sorted((r for r in rows if key(r['step'])>key(step)),key=lambda r:key(r['step']))[:2]
                     for r in following:
-                        g=evaluate(stage,r['step'],(stage/r['file']).read_bytes(),(stage/r['mask']).read_bytes())
-                        if not g['passed']:
+                        sem=r.get('maskLayers',{}).get('semantic')
+                        g=evaluate(stage,r['step'],(stage/r['file']).read_bytes(),(stage/r['mask']).read_bytes(),(stage/sem).read_bytes() if sem and r.get('quality',{}).get('capture_target')=='head' else None)
+                        if not g['passed'] and (r.get('state')!='review_pending' or g.get('duplicate_suspected') is not False):
                             raise ValueError('Replacement conflicts with '+r['step']+'; original capture preserved. Try a closer matching view.')
                         r['quality']['geometry']=g
                         updates.append(r)
@@ -590,6 +595,23 @@ def eco_review():
             return jsonify(record=row,image=base64.b64encode((root/row['file']).read_bytes()).decode('ascii'),mask=base64.b64encode((root/row['mask']).read_bytes()).decode('ascii'))
     except Exception as e:return jsonify(error=str(e)),400
 
+@app.post('/api/capture/eco/approve-review')
+def eco_approve_review():
+    d=request.get_json() or {}
+    try:
+        root=eco_path(d.get('session'))
+        with capture_qa_lock:
+            row=json.loads(record_path(root,d.get('step','')).read_text())
+            if row.get('state')!='review_pending' or d.get('manualApproved') is not True or d.get('warningsApproved') is not True:
+                raise ValueError('Explicit review approval required')
+            row['state']='accepted'
+            row['manualApproved']=True
+            row['quality']['warningsApproved']=True
+            write_record(root,row)
+            (root/'manifest.json').unlink(missing_ok=True)
+        return jsonify(record=row)
+    except Exception as e:return jsonify(error=str(e)),400
+
 @app.post('/api/capture/eco/discard')
 def eco_discard():
     d=request.get_json() or {}
@@ -621,6 +643,7 @@ def eco_manifest():
         with capture_qa_lock:
             migrate_dataset(root)
             d['steps']=dataset_records(root)
+            if any(r.get('state')=='review_pending' for r in d['steps']):raise ValueError('Resolve all deferred reviews before exporting')
             d['storageVersion']=2
             (root/'manifest.json').write_text(json.dumps(d,indent=2))
         return jsonify(path=str(root/'manifest.json'))

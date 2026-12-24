@@ -56,12 +56,19 @@ def prior_steps(root,step):
     from dataset_storage import records
     for row in records(root):
         if row.get("kind")!="photo":continue
-        if row.get("state")=="accepted" and key(row["step"])<current:
+        if row.get("state") in ("accepted","review_pending") and key(row["step"])<current:
             rows.append(row)
     return sorted(rows,key=lambda r:key(r["step"]))[-2:]
 
-def evaluate(root,step,image,mask):
-    current=features(image,mask)
+def head_mask(mask,semantic):
+    if not semantic:return mask
+    m=cv2.imdecode(np.frombuffer(mask,np.uint8),cv2.IMREAD_GRAYSCALE)
+    s=cv2.imdecode(np.frombuffer(semantic,np.uint8),cv2.IMREAD_GRAYSCALE)
+    if m is None or s is None or m.shape!=s.shape:raise ValueError("Invalid head semantic mask")
+    return cv2.imencode(".png",((m>=128)&np.isin(s,[1,3,5])).astype(np.uint8)*255)[1].tobytes()
+
+def evaluate(root,step,image,mask,semantic=None):
+    current=features(image,head_mask(mask,semantic))
     rows=prior_steps(root,step)
     report=dict(version=1,feature_count=len(current[0]),references=[],three_view_tracks=None,
                 passed=False,stage="bootstrap" if len(rows)<2 else "three_view")
@@ -76,7 +83,9 @@ def evaluate(root,step,image,mask):
         return report
     previous=[]; links=[]
     for row in rows:
-        f=features((root/row["file"]).read_bytes(),(root/row["mask"]).read_bytes())
+        sem=row.get("maskLayers",{}).get("semantic")
+        use_head=row.get("quality",{}).get("capture_target")=="head" and sem
+        f=features((root/row["file"]).read_bytes(),head_mask((root/row["mask"]).read_bytes(),(root/sem).read_bytes() if use_head else None))
         result,ids=pair(f,current)
         result["step"]=row["step"]
         report["references"].append(result);previous.append(f);links.append(ids)
