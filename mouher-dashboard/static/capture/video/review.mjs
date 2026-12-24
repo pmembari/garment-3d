@@ -6,6 +6,7 @@ import { resetLightState } from "../lighting.mjs";
 import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
+import { recordingBitrate, videoCameraError } from "./resolution.mjs";
 import { recordingIndicator } from "./recording-indicator.mjs";
 import { bindBatch, processBatch, updateBatchControls } from "./batch.mjs";
 
@@ -29,7 +30,7 @@ function applyManifest(manifest) {
   steps.forEach((s,i)=>{const option=document.createElement("option");option.value=i;option.textContent=s.title;select.append(option);});
   captureState.index=0;
   updateBatchControls();
-  $("videoStatus").textContent=manifest.frames.length ? manifest.frames.length+" raw frames · source "+manifest.sourceFps.toFixed(2)+" FPS · sampling capped at "+manifest.effectiveSamplingFps.toFixed(2)+" FPS" : "Choose FPS and open camera, or import a video.";
+  $("videoStatus").textContent=manifest.frames.length ? manifest.frames.length+" raw frames · "+(manifest.width && manifest.height ? manifest.width+"×"+manifest.height : "legacy resolution not verified")+" · source "+manifest.sourceFps.toFixed(2)+" FPS · sampling capped at "+manifest.effectiveSamplingFps.toFixed(2)+" FPS" : "Choose FPS and open camera, or import a video.";
 }
 
 async function ingest(blob,name) {
@@ -100,8 +101,12 @@ export function bindVideoReview() {
     try{
       if(steps[0].kind!=="video")throw Error("Start a new session before recording another clip.");
       const track=captureState.stream.getVideoTracks()[0];
-      const actual=track.getSettings().frameRate;
-      const rec=new MediaRecorder(captureState.stream);
+      const requested=Number($("videoRecordFps").value);
+      const settings=track.getSettings();
+      const error=videoCameraError(video,settings,requested);
+      if(error)throw Error(error);
+      const actual=settings.frameRate;
+      const rec=new MediaRecorder(captureState.stream,{videoBitsPerSecond:recordingBitrate(requested)});
       captureState.rec=rec;
       const chunks=[];
       const indicator=recordingIndicator(rec, actual);

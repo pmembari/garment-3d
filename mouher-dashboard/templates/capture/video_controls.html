@@ -1,5 +1,6 @@
 <section id="videoControls" {% if request.args.get("format") != "video" %}hidden{% endif %} class="tip">
-  <h3>Video recording and raw frame review</h3>
+  <h3>Full HD video recording and raw frame review</h3>
+  <p><strong>1920 × 1080 required.</strong> Camera must support the selected frame rate. Raw frames retain full resolution; no upscaling or downscaling.</p>
   <label>Recording FPS <select id="videoRecordFps"><option>30</option><option>60</option></select></label>
   <label>Sampling FPS <select id="videoSampleFps"><option>1</option><option selected>5</option><option>15</option><option>30</option><option>60</option></select></label>
   <div class="actions"><button id="videoStart" type="button" class="primary" disabled>Start recording</button><button id="videoStop" type="button" disabled>Stop recording</button></div>

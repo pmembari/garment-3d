@@ -9,6 +9,7 @@ from flask import request, jsonify, send_file
 
 MAX_BYTES = 250 * 1024 * 1024
 MAX_FRAMES = 999
+FULL_HD = (1920, 1080)
 
 
 def extract_video(source, directory, sampling):
@@ -26,6 +27,9 @@ def extract_video(source, directory, sampling):
             ok, image = cap.read()
             if not ok:
                 break
+            height, width = image.shape[:2]
+            if (width, height) != FULL_HD:
+                raise ValueError(f"Full HD required: decoded frame {index} is {width}x{height}, expected 1920x1080. No resizing is performed.")
             timestamp = index / fps
             if timestamp + 1e-8 >= next_time:
                 if len(frames) >= MAX_FRAMES:
@@ -38,7 +42,7 @@ def extract_video(source, directory, sampling):
             index += 1
         if not frames:
             raise ValueError("No decodable video frames")
-        return dict(sourceFps=fps, requestedSamplingFps=sampling, effectiveSamplingFps=effective,
+        return dict(width=FULL_HD[0], height=FULL_HD[1], sourceFps=fps, requestedSamplingFps=sampling, effectiveSamplingFps=effective,
                     decodedFrames=index, frames=frames, timestampBasis="nominal_source_fps")
     finally:
         cap.release()

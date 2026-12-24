@@ -1,3 +1,4 @@
+import { videoCameraError } from "./video/resolution.mjs";
 import { $, format, method, simple, steps, token, video } from "./configuration.mjs";
 import { updateAnnotationSteps } from "./editor-controls.mjs";
 import { resetEditor } from "./editor-state.mjs";
@@ -102,7 +103,8 @@ export function cameraReady() {
     captureState.stream.getVideoTracks().some((t) => t.readyState === "live") &&
     video.readyState >= 2 &&
     video.videoWidth > 0 &&
-    video.videoHeight > 0
+    video.videoHeight > 0 &&
+    (format !== "video" || !videoCameraError(video, captureState.stream.getVideoTracks()[0].getSettings(), Number($("videoRecordFps").value)))
   );
 }
 

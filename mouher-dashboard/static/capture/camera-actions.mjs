@@ -1,3 +1,4 @@
+import { videoCameraError, recordingConstraints } from "./video/resolution.mjs";
 import { close } from "./camera-lifecycle.mjs";
 import { showBox } from "./camera-roi.mjs";
 import { buttons, cameraReady, clearPreview, eco, render, showPreview, status } from "./capture-ui.mjs";
@@ -22,9 +23,9 @@ export function bindCameraActions() {
         audio: false,
         video: {
           facingMode: { ideal: "environment" },
-          width: { ideal: 1920, max: 1920 },
-          height: { ideal: 1080, max: 1080 },
-          frameRate: format === "video" ? { ideal: Number($("videoRecordFps").value), max: Number($("videoRecordFps").value) } : { ideal: 10, max: 15 },
+          ...(format === "video" ? recordingConstraints(Number($("videoRecordFps").value)) : {
+            width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 10, max: 15 },
+          }),
         },
       });
       video.srcObject = captureState.stream;
@@ -38,6 +39,9 @@ export function bindCameraActions() {
         status("Camera disconnected.");
       });
       if (format === "video") {
+        const error = videoCameraError(video, captureState.stream.getVideoTracks()[0].getSettings(), Number($("videoRecordFps").value));
+        if (error) throw Error(error);
+        $("videoStatus").textContent = "Full HD camera verified. Ready to record.";
         $("studioBox").hidden = true;
         $("studioMetrics").textContent = `${video.videoWidth}×${video.videoHeight} · ${captureState.stream.getVideoTracks()[0].getSettings().frameRate ?? "unknown"} FPS · no live AI`;
         status("Camera ready. Press Start recording.");
@@ -149,7 +153,9 @@ export function bindCameraActions() {
         });
     } catch (e) {
       close();
-      status(e.message);
+      const message = format === "video" && e.name === "OverconstrainedError" ? "Camera cannot provide 1920×1080 at the selected FPS. Try 30 FPS or a different camera." : e.message;
+      if (format === "video") $("videoStatus").textContent = message;
+      status(message);
     } finally {
       captureState.opening = false;
       buttons();
