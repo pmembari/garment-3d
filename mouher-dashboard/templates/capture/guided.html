@@ -97,7 +97,7 @@
           <div class="actions"><button id="studioTake" class="primary" disabled {% if request.args.get("format") == "video" %}hidden{% endif %}>Take photo</button><button
               id="studioDiscard" disabled>Retake / discard</button></div>
           <p id="studioCaptureHint" role="status">Open camera and wait for preview.</p>
-          <section class="annotation-shell" id="annotationShell" hidden>
+          <section class="annotation-shell{% if request.args.get('format') == 'video' %} unified-video annotation-expanded{% endif %}" id="annotationShell" {% if request.args.get("format") != "video" %}hidden{% endif %}>
             <div class="annotation-header"><strong>Mouher <span class="annotation-brand-divider">/</span> Annotation
                 Studio</strong>
               <div class="annotation-steps"><span>Capture ✓</span><span
@@ -108,7 +108,7 @@
                 id="annotationToggleInspector" aria-pressed="true">Inspector</button><button type="button"
                 id="annotationFocus" aria-pressed="false">Focus</button>
             </div>
-            <div class="annotation-views" aria-label="Image display"><button
+            <div class="annotation-views" aria-label="Image display">{% if request.args.get("format") == "video" %}<button id="unifiedCamera" type="button">Camera</button><button id="unifiedImport" type="button">Import</button><button id="unifiedSettings" type="button">Models / capture settings</button><button id="unifiedNew" type="button">New clip</button>{% endif %}<button
                 data-annotation-view="original">Original</button><button data-annotation-view="overlay"
                 aria-pressed="true">Overlay</button><button data-annotation-view="regions">Color regions</button><button
                 data-annotation-view="binary">Binary mask</button><button
@@ -129,14 +129,14 @@
 <button type="button" data-annotation-tool="negative" title="Background point (S)" aria-label="Background point (S)">⊟</button>
 <button type="button" data-annotation-tool="region" title="Region (R)" aria-label="Region (R)">▦</button>
 <button type="button" data-annotation-tool="box" title="Subject box (M)" aria-label="Subject box (M)">□</button><button id="annotationDelete" type="button" title="Delete selected" aria-label="Delete selected">⌫</button></nav>
-              <div class="annotation-stage" id="annotationStage">
+              <div class="annotation-stage" id="annotationStage">{% if request.args.get("format") == "video" %}<div id="unifiedMedia" hidden></div><div id="unifiedEmpty">Open camera or import a video to begin.</div>{% endif %}
                 <div class="annotation-surface" id="annotationSurface"><img id="studioPhoto" hidden
                     alt="Captured photo"><canvas id="annotationPreview"></canvas>
                   <section id="studioPolygonEditor" hidden><svg id="studioPolygonOverlay" viewBox="0 0 1000 1000"
                       preserveAspectRatio="none" aria-label="Annotation canvas"></svg></section>
                 </div><img id="studioMask" hidden alt="Foreground mask">
               </div>
-              <div class="annotation-inspector"><label class="annotation-width">Panel width <input
+              <div class="annotation-inspector">{% if request.args.get("format") == "video" %}<details id="unifiedQuality" class="annotation-panel" open><summary>Image verification</summary><p id="unifiedLiveQA" role="status">Camera off — recorded frame QA below.</p></details><div id="unifiedCaptureSettings" hidden></div>{% endif %}<label class="annotation-width">Panel width <input
                     id="annotationPanelWidth" type="range" min="200" max="440" value="280"></label>
                 <section id="studioPolygonControls" hidden>
                   <details class="annotation-panel annotation-light-panel">
@@ -307,7 +307,7 @@
               <div id="annotationQABadges" hidden></div><label {% if request.args.get("format") == "video" %}hidden{% endif %}><input id="studioConfirm" type="checkbox" disabled> I
                 approve the foreground, angle, unchanged subject and 1× lens.</label>
             </div>
-            <div class="annotation-footer">
+            <div class="annotation-footer">{% if request.args.get("format") == "video" %}<div id="unifiedRecordBar"></div><div id="unifiedClipTools" hidden></div>{% endif %}
               {% if request.args.get("format") == "video" %}{% include "capture/frame_timeline.html" %}{% endif %}
               <div id="annotationFilmstrip" aria-label="Capture steps"></div>
               <p id="studioPolygonCount"></p><small id="annotationLiveStatus" role="status"></small><button

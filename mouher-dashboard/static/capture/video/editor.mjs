@@ -40,7 +40,7 @@ function draw() {
   const g=c.getContext("2d");g.translate(c.width/2,c.height/2);g.rotate(p.rotation*Math.PI/180);
   g.scale(p.flipH?-1:1,p.flipV?-1:1);g.drawImage(v,x,y,w,h,-w/2,-h/2,w,h);
 }
-function closeDialog() { player().pause();el("videoEditor").close(); }
+function closeDialog() { player().pause();el("videoEditor").hidden=true;window.mouherUnifiedMedia?.(); }
 function release() {
   closeDialog();player().removeAttribute("src");player().load();
   if(url)URL.revokeObjectURL(url);url=null;clip=null;captureState.videoEditorOpen=false;
@@ -52,7 +52,7 @@ export function openEditor(blob,name) {
   captureState.videoEditorOpen=true;el("videoReopenEditor").hidden=false;
   player().src=url;el("editVideoStatus").textContent="Loading video metadata…";
   el("editApply").disabled=true;
-  el("videoEditor").showModal();buttons();
+  (el("videoEditor").hidden=false,window.mouherUnifiedMedia?.());buttons();
 }
 export function bindEditor(handler) {
   apply=handler;const v=player();
@@ -80,7 +80,7 @@ export function bindEditor(handler) {
   el("editUndo").onclick=()=>{if(undo.length){redo.push(snapshot());restore(undo.pop());}};
   el("editRedo").onclick=()=>{if(redo.length){undo.push(snapshot());restore(redo.pop());}};
   el("editCancel").onclick=closeDialog;
-  el("videoReopenEditor").onclick=()=>{if(clip&&!captureState.busy)el("videoEditor").showModal();};
+  el("videoReopenEditor").onclick=()=>{if(clip&&!captureState.busy)(el("videoEditor").hidden=false,window.mouherUnifiedMedia?.());};
   el("videoEditor").oncancel=()=>v.pause();
   el("editDownload").onclick=()=>{const a=document.createElement("a");a.href=url;a.download=filename;a.click();};
   async function submit(project) {
@@ -88,7 +88,7 @@ export function bindEditor(handler) {
     closeDialog();captureState.videoEditorOpen=false;
     const ok=await apply(b,n,project);
     if(ok)release();
-    else {captureState.videoEditorOpen=true;buttons();}
+    else {captureState.videoEditorOpen=true;el("videoEditor").hidden=false;window.mouherUnifiedMedia?.();buttons();}
   }
   el("editSkip").onclick=()=>submit(null);
   el("editApply").onclick=()=>{

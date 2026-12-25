@@ -43,7 +43,7 @@ export function bindCameraActions() {
         if (error) throw Error(error);
         $("videoStatus").textContent = "Full HD camera verified. Ready to record.";
         $("studioBox").hidden = true;
-        $("studioMetrics").textContent = `${video.videoWidth}×${video.videoHeight} · ${captureState.stream.getVideoTracks()[0].getSettings().frameRate ?? "unknown"} FPS · no live AI`;
+        $("studioMetrics").textContent = `${video.videoWidth}×${video.videoHeight} · ${captureState.stream.getVideoTracks()[0].getSettings().frameRate ?? "unknown"} FPS · live image verification`;
         status("Camera ready. Press Start recording.");
         return;
       }

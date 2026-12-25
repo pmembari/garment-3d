@@ -16,6 +16,7 @@ import { learnFromKeyframes } from "./fewshot.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
 import { trackFromPrevious } from "./temporal.mjs";
+import { bindUnified } from "./unified.mjs";
 import { bindEditor, openEditor } from "./editor.mjs";
 import { recordingBitrate, videoCameraError } from "./resolution.mjs";
 import { recordingIndicator } from "./recording-indicator.mjs";
@@ -77,8 +78,9 @@ async function ingest(blob,name, project=null) {
     applyManifest(await response.json());
     extracted=true;
     render();
-  } catch(e) { $("videoStatus").textContent=e.message; }
+  } catch(e) { $("videoStatus").textContent=e.message;status(e.message); }
   finally { $("videoWorking").hidden=true;captureState.busy=false;buttons(); }
+  if(extracted){window.mouherUnifiedMedia?.();if(!captureState.records.has(steps[captureState.index].id))await loadFrame();}
   if(extracted && $("videoAutoBatch").checked) await processBatch(prepareFrame);
   return extracted;
 }
@@ -189,6 +191,7 @@ export function bindVideoReview() {
     applyManifest(manifest);render();
   }});
   bindEditor(async (blob,name,project)=>ingest(blob,name,project));
+  bindUnified();
   const receive = (blob,name) => openEditor(blob,name);
   $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};
   $("videoResample").onclick=resample;

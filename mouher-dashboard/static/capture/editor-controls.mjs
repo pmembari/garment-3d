@@ -117,6 +117,7 @@ export function bindEditorControls() {
   };
 
   $("annotationExit").onclick = async () => {
+    if(format==="video"){window.mouherUnifiedMedia?.();return;}
     if (document.fullscreenElement === $("annotationShell"))
       await document.exitFullscreen();
     $("annotationShell").classList.remove("annotation-expanded");

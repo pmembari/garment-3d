@@ -41,3 +41,20 @@
  #annotationShell .annotation-header button{min-height:36px}
  #annotationShell .studio-more[open]>div,#annotationShell .studio-diagnostics[open]>div{position:fixed;bottom:18dvh;left:5vw;right:5vw;width:90vw}
 }
+
+/* Unified capture workspace */
+#annotationShell.unified-video #unifiedMedia{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:0}
+#annotationShell.unified-video #unifiedMedia[hidden],#annotationShell.unified-video [hidden]{display:none!important}
+#annotationShell.unified-video #studioVideoWrap{width:100%;height:100%;max-width:none!important;margin:0!important}
+#annotationShell.unified-video #studioVideo{height:100%;max-height:none!important;object-fit:contain}
+#annotationShell.unified-video #editVideoPreview,#annotationShell.unified-video #editCropPreview{width:48%!important;max-height:100%!important;object-fit:contain;margin:0!important}
+#annotationShell.unified-video #unifiedEmpty{position:absolute;color:#aab1c2;padding:20px;text-align:center}
+#annotationShell.unified-video #unifiedRecordBar{display:flex;align-items:center;gap:5px;flex-wrap:wrap;width:100%}
+#annotationShell.unified-video #videoFile{max-width:180px;font-size:11px}
+#annotationShell.unified-video #unifiedClipTools{width:100%;max-height:24dvh;overflow:auto;background:#181a21;padding:6px}
+#annotationShell.unified-video #videoEditor h2,#annotationShell.unified-video #videoEditor p:not(#editVideoStatus):not(#editVideoClock){display:none}
+#annotationShell.unified-video #videoEditor select[size]{height:32px}
+#annotationShell.unified-video #videoControls{padding:0;margin:0;border:0;background:transparent}
+#annotationShell.unified-video #videoControls h3{font-size:13px}
+#annotationShell.unified-video #unifiedLiveQA{font-size:12px;overflow-wrap:anywhere}
+@media(max-width:600px){#annotationShell.unified-video #unifiedRecordBar{flex-wrap:nowrap;overflow-x:auto}#annotationShell.unified-video #unifiedRecordBar button{flex:none}#annotationShell.unified-video #unifiedClipTools{max-height:28dvh}}

@@ -181,6 +181,7 @@ export function buttons() {
   if (format === "video") $("studioNext").disabled = locked || captureState.index === steps.length - 1;
   $("studioNew").disabled = locked || captureState.videoEditorOpen || !captureState.db;
   $("studioDiscard").disabled = locked || (!captureState.pending && !captureState.editBlob);
+  if(format==="video")window.mouherUnifiedMedia?.();
 }
 
 export function clearPreview(preserve = false) {
@@ -208,7 +209,7 @@ export function showPreview(blob) {
   $("studioPhoto").hidden = isVideo;
   $("studioClip").hidden = !isVideo;
   $(isVideo ? "studioClip" : "studioPhoto").src = captureState.previewUrl;
-  $("annotationShell").hidden = isVideo;
+  $("annotationShell").hidden = format === "video" ? false : isVideo;
   if (!isVideo) {
     $("annotationShell").classList.add("annotation-expanded");
     updateAnnotationSteps();
