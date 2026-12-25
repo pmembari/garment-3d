@@ -5,7 +5,7 @@ import { invalidate,requestRender } from "./editor-controls.mjs";
 import { status } from "./capture-ui.mjs";
 import { holePatches,patchRectangles } from "./refinement-core.mjs";
 
-export function refinementOptions(){return {maxArea:Number($("refineArea").value),method:$("refineMethod").value};}
+export function refinementOptions(){const n=Number($("refineArea").value);return {maxArea:Number.isFinite(n)?Math.max(1,Math.min(20000,Math.round(n))):300,method:$("refineMethod").value};}
 function plan(seed=null,options=refinementOptions()){
  const im=$("studioPhoto"),w=im.naturalWidth,h=im.naturalHeight;if(!w||!h)throw Error("Load a frame first");
  const labels=semanticEditor.compose({width:w,height:h,baseLabels:getBaseLabels(w,h)}).labels;
@@ -30,4 +30,8 @@ export function bindRefinement(){
  $("refinePreview").onclick=()=>run(true);$("refineApply").onclick=()=>run(false);
  $("refineRange").onclick=()=>{if(format!=="video")return;window.mouherRefineSelected?.();};
  $("refineRange").hidden=format!=="video";
+ if(format==="video"){
+  $("videoRefineSelected").onclick=()=>window.mouherRefineSelected?.();
+  $("videoRefineSettings").onclick=()=>{const panel=$("maskRefinementHeading").parentElement;const inspector=panel.closest(".annotation-inspector");if(inspector&&getComputedStyle(inspector).display==="none")$("annotationToggleInspector").click();panel.open=true;panel.scrollIntoView({block:"nearest"});$("refineArea").focus({preventScroll:true});};
+ }
 }
