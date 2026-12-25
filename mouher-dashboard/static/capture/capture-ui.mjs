@@ -147,7 +147,8 @@ export function buttons() {
     $("videoApproval").disabled = locked;
     $("videoAutoBatch").disabled = locked;
     $("videoBatchStart").disabled = locked || !captureState.db || s.kind !== "photo";
-    $("videoBatchStop").disabled = !captureState.videoBatchRunning;
+    $("videoBatchStop").disabled = !captureState.videoBatchRunning || captureState.inferenceStopping;
+    $("videoTimelineStop").disabled = $("videoBatchStop").disabled;
     $("videoImport").disabled = locked || captureState.videoEditorOpen || !captureState.db || s.kind !== "video";
     $("studioNew").disabled = locked || captureState.videoEditorOpen || !captureState.db;
     $("videoLoadFrame").disabled = locked || s.kind !== "photo";

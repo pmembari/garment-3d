@@ -1,5 +1,5 @@
 import { buttons, status } from "./capture-ui.mjs";
-import { $, subject } from "./configuration.mjs";
+import { $, format, subject } from "./configuration.mjs";
 import { invalidate, requestRender, setView } from "./editor-controls.mjs";
 import { baseChanged } from "./editor-state.mjs";
 import { ensureLightRendered } from "./lighting.mjs";
@@ -115,7 +115,8 @@ export function bindSegmentation() {
       await runMobile();
       invalidate(true);
       setView("overlay");
-      await analyzeEdit();
+      if(format === "video") {requestRender();status("Segmentation ready. Save & Apply to keep the current mask.");}
+      else await analyzeEdit();
     } catch (e) {
       invalidate(true);
       $("mobileStatus").textContent =

@@ -58,7 +58,16 @@ export async function save(state, automatic = false, optional = false, corrected
     captureState.pending=null;
     invalidateFrameCache();
     if (format !== "video" && simple && captureState.index < steps.length - 1) captureState.index++;
-    render(format === "video");
+    if(format === "video") {
+      captureState.dirty=false;
+      captureState.temporal=d.record.temporal || null;
+      $("studioSaved").textContent="Saved: "+d.record.state;
+      $("studioAutoStatus").textContent="Saved locally — inference not started";
+      window.mouherRefreshBatch?.();
+      status("Annotation saved. Select frames and run guided reprocessing when ready.");
+      return;
+    }
+    render();
     status(
       steps.every((x) => captureState.records.has(x.id))
         ? "All planned views saved. Finish dataset below."
@@ -70,7 +79,7 @@ export async function save(state, automatic = false, optional = false, corrected
     captureState.busy = false;
     buttons();
   }
-  if(corrected && captureState.records.get(s.id)?.temporal?.keyframe && $("videoTemporal").checked && captureState.index+1<steps.length) await window.mouherPropagateForward?.(captureState.index+1);
+
 }
 
 export async function navigate(i) {

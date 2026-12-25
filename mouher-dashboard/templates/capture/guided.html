@@ -325,7 +325,7 @@
               <p id="studioPolygonCount"></p><small id="annotationLiveStatus" role="status"></small><button
                 id="annotationRecapture">Recapture</button><button id="annotationExit">Back to capture</button><button
                 id="studioPolygonClose">Close polygon</button><button id="studioPolygonUndo">Undo</button><button
-                id="studioPolygonRedo">Redo</button><button id="studioPolygonAnalyze" class="primary">{{ "Save edits & check quality" if request.args.get("format") == "video" else "Apply edits & check quality" }}</button><button id="studioAccept" class="primary" disabled>{{ "Export Dataset" if request.args.get("format") == "video" else "Accept & Next →" }}</button>
+                id="studioPolygonRedo">Redo</button><button id="studioPolygonAnalyze" class="primary">{{ "Save & Apply" if request.args.get("format") == "video" else "Apply edits & check quality" }}</button><button id="studioAccept" class="primary" disabled>{{ "Export Dataset" if request.args.get("format") == "video" else "Accept & Next →" }}</button>
             </div>
           </section><video id="studioClip" hidden></video>
         </section>

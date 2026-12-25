@@ -206,7 +206,9 @@ def capture_subject_quality():
         step = request.form.get("step", "")
         if not re.fullmatch(r"(middle|upper|lower)_photo_[0-9]{3}", step):
             raise ValueError("Invalid photo step")
-        if q["passed"]:
+        video_manifest = root / "video/manifest.json"
+        video_frame = video_manifest.is_file() and step in {f["step"] for f in json.loads(video_manifest.read_text())["frames"]}
+        if q["passed"] or video_frame:
             from capture_geometry import evaluate
 
             geometry_mask = (
@@ -230,7 +232,7 @@ def capture_subject_quality():
                     q.setdefault("warnings", []).append("geometry")
                 else:
                     q["passed"] = False
-        if q["passed"]:
+        if q["passed"] or video_frame:
             q["step"] = step
             folder = root / "attempts" / attempt
             folder.mkdir(parents=True, exist_ok=False)

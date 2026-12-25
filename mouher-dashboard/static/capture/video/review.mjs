@@ -85,13 +85,13 @@ async function loadFrame() {
   try {
     if(captureState.pending?.attempt)await eco("discard",{session:captureState.session,attempt:captureState.pending.attempt});
     close();
-    await prepareFrame(s);
-    await analyzeEdit();
+    await prepareFrame(s, {rawOnly:true});
+    status("Raw frame ready. Draw annotations or explicitly run segmentation.");
   }catch(e){status(e.message);}
   finally{captureState.busy=false;buttons();}
 }
 
-async function prepareFrame(s) {
+async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}}={}) {
     clearPreview(!!captureState.editBlob);
     captureState.temporal=null;
     captureState.box=null;
@@ -100,13 +100,21 @@ async function prepareFrame(s) {
     showPreview(blob);captureState.editBlob=blob;resetLightState(blob);
     captureState.editZoom=null;captureState.capturedPose=null;
     $( "studioPolygonEditor").hidden=false;
+    await $("studioPhoto").decode();
+    if(rawOnly){captureState.manualBase=true;drawPolygons();return;}
+    await checkpoint();
     try{captureState.capturedScene=await window.MouherScene.photo(blob);}catch(_){}
+    await checkpoint();
     drawPolygons();
     await runMobile();
+    await checkpoint();
     await $("studioPhoto").decode();
     await fuseYolo(s.id);
+    await checkpoint();
     if($("videoLearning").value==="hybrid")await trackFromPrevious(s.id);
+    await checkpoint();
     await learnFromKeyframes(s.id);
+    await checkpoint();
 }
 
 async function resample() {
@@ -149,17 +157,11 @@ export function bindVideoReview() {
   if(format!=="video")return;
   $("videoControls").hidden=false;
   bindBatch(prepareFrame);
+  window.mouherRefreshBatch=updateBatchControls;
   bindTimeline({run:(ids,force)=>processBatch(prepareFrame,0,ids,force),save:async payload=>{
     const manifest=await (await post("timeline",{session:captureState.session,...payload})).json();
     applyManifest(manifest);render();
   }});
-  window.mouherPropagateForward = index => {
-    const source=captureState.sourceOrder||[];
-    const current=steps[index-1]?.id;
-    const tail=source.slice(source.indexOf(current)+1);
-    const end=tail.findIndex(id=>captureState.records.get(id)?.temporal?.keyframe);
-    return processBatch(prepareFrame,0,tail.slice(0,end<0?tail.length:end),false);
-  };
   bindEditor(async (blob,name,project)=>ingest(blob,name,project));
   const receive = (blob,name) => openEditor(blob,name);
   $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};

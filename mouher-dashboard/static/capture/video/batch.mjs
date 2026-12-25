@@ -6,6 +6,11 @@ import { invalidateFrameCache } from "../review.mjs";
 import { analyzeEdit } from "../quality.mjs";
 
 let stopRequested = false;
+let resumeJob = null;
+async function checkpoint(){
+  await new Promise(resolve=>setTimeout(resolve,0));
+  if(stopRequested)throw new DOMException("Inference stopped","AbortError");
+}
 let currentSession = null;
 const failures = new Map();
 
@@ -32,12 +37,17 @@ export function updateBatchControls() {
 }
 
 export function bindBatch(prepareFrame) {
-  $("videoBatchStart").onclick = () => processBatch(prepareFrame);
+  $("videoBatchStart").onclick = () => {
+    const job=resumeJob?.session===captureState.session?resumeJob:null;
+    return job?processBatch(prepareFrame,0,job.ids,job.force):processBatch(prepareFrame);
+  };
   $("videoTimelineStop").onclick = () => $("videoBatchStop").click();
   $("videoBatchStop").onclick = () => {
     stopRequested = true;
     $("videoBatchStop").disabled = true;
-    status("Stopping after the current frame.");
+    $("videoTimelineStop").disabled=true;
+    captureState.inferenceStopping=true;
+    status("Stop requested — finishing active model call; no new stage will start.");
   };
 }
 
@@ -50,6 +60,9 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
   const mode = $("videoApproval").value;
   captureState.learningReference=steps[captureState.index]?.id;
   stopRequested = false;
+  captureState.inferenceStopping=false;
+  const remaining=new Set(frames.map(s=>s.id));
+  resumeJob=null;
   captureState.videoBatchRunning = true;
   $("videoTimelineStop").disabled=false;
   captureState.busy = true;
@@ -63,14 +76,13 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       if (stopRequested) break;
       const existing=captureState.records.get(s.id);
       if(start>0 && existing?.temporal?.keyframe) break;
-      if(existing?.temporal?.keyframe) continue;
-      if(existing && !existing.temporal?.stale && !force) continue;
+      if(existing?.temporal?.keyframe || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);continue;}
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
       $("studioStep").value = String(captureState.index);
       status("AI processing " + s.title);
       try {
-        await prepareFrame(s);
+        await prepareFrame(s,{checkpoint});
         if(stopRequested)break;
         await analyzeEdit({autoAccept:false});
         const p = captureState.pending;
@@ -86,7 +98,9 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
         captureState.records.set(s.id,result.record);
         invalidateFrameCache();
         captureState.pending = null;
+        remaining.delete(s.id);
       } catch (e) {
+        if(stopRequested)break;
         failures.set(s.id, e.message);
         if (captureState.pending?.attempt) {
           await eco("discard", {session:captureState.session, attempt:captureState.pending.attempt}).catch(()=>{});
@@ -97,11 +111,13 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     }
   } catch(e) { status(e.message); }
   finally {
+    if(stopRequested)resumeJob={session:captureState.session,ids:[...remaining],force};
+    captureState.inferenceStopping=false;
     captureState.videoBatchRunning=false;
     $("videoTimelineStop").disabled=true;
     captureState.busy=false;
     const index=steps.findIndex(s=>captureState.records.get(s.id)?.state==="review_pending");
-    if(index>=0) captureState.index=index;
+    if(!stopRequested && index>=0) captureState.index=index;
     render();
     updateBatchControls();
     buttons();

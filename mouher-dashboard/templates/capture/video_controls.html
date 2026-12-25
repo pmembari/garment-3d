@@ -10,7 +10,7 @@
   <label>Or import a video <input id="videoFile" type="file" accept="video/*"></label>
   <button id="videoImport" type="button" disabled>Open video</button>
   {% include "capture/video_editor.html" %}
-  <label><input id="videoTemporal" type="checkbox" checked> Temporal class tracking and forward re-evaluation</label>
+  <label><input id="videoTemporal" type="checkbox" checked> Temporal class tracking during explicit processing</label>
   <label>Edge tolerance (pixels) <input id="videoEdge" type="number" min="0" max="30" value="8"></label>
   <label><input id="videoYolo" type="checkbox"> YOLO instance segmentation (local weights required)</label>
   <label>YOLO model <select id="videoYoloSize"><option value="n">Nano</option><option value="s" selected>Small</option><option value="m">Medium</option></select></label>
@@ -21,7 +21,7 @@
   <label>Feature similarity <input id="videoLearningSimilarity" type="number" min="0.4" max="0.99" step="0.01" value="0.8"></label>
   <label><input id="videoDino" type="checkbox"> DINOv2 features (optional local model)</label>
   <label>Frame approval <select id="videoApproval"><option value="manual">Manual review</option><option value="automatic">Automatic (clean QA only)</option><option value="hybrid" selected>Hybrid (review warnings)</option></select></label>
-  <label><input id="videoAutoBatch" type="checkbox" checked> Automatically process frames after extraction</label>
+  <label><input id="videoAutoBatch" type="checkbox"> Automatically process frames after extraction</label>
   <div class="actions"><button id="videoBatchStart" type="button" disabled>Process / resume remaining frames</button><button id="videoBatchStop" type="button" disabled>Stop processing</button></div>
   <progress id="videoBatchProgress" max="1" value="0" style="width:100%"></progress>
   <p id="videoBatchStatus" role="status">No frames processed yet.</p>
@@ -29,6 +29,6 @@
   <p id="videoRecordingStats" aria-live="off">Camera off</p>
   <progress id="videoWorking" hidden style="width:100%"></progress>
   <p id="videoStatus" role="status">Open camera after selecting FPS. Max 999 sampled frames per clip.</p>
-  <button id="videoLoadFrame" type="button" disabled>Load selected raw frame into Annotation Studio</button>
+  <button id="videoLoadFrame" type="button" disabled>Open raw frame (no inference)</button>
   <p>Use the step selector to review frames. All saved processed frames can be exported; review is optional. Video geometry is not verified.</p>
 </section>

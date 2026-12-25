@@ -10,7 +10,7 @@ import { friendlyFailure, showQA, showSceneRows } from "./review.mjs";
 import { runMobile } from "./segmentation.mjs";
 import { captureState } from "./state.mjs";
 
-export async function analyzeEdit({ autoAccept = true } = {}) {
+export async function analyzeEdit({ autoAccept = true, saveOnly = false } = {}) {
   if (!captureState.editBlob || captureState.draft.length)
     throw Error("Finish the polygon before checking quality");
   if (captureState.sourceBlob) {
@@ -18,7 +18,7 @@ export async function analyzeEdit({ autoAccept = true } = {}) {
     if (captureState.lightRenderedSeq !== captureState.lightEditSeq)
       throw Error("Light preview could not be updated");
   }
-  if (
+  if (!saveOnly && (
     !captureState.manualBase &&
     captureState.selectedRegions === null &&
     !captureState.mobileResult &&
@@ -26,7 +26,7 @@ export async function analyzeEdit({ autoAccept = true } = {}) {
     !captureState.serverBaseLabels &&
     !captureState.prompts.length &&
     $("mobileModel").value !== "legacy"
-  )
+  ))
     await runMobile();
   if (captureState.pending?.attempt) {
     try {
@@ -41,7 +41,7 @@ export async function analyzeEdit({ autoAccept = true } = {}) {
   status("Checking edited foreground and geometry…");
   const generation = ++captureState.qaGeneration;
   const revision = captureState.annotationRevision;
-  await ensureAutomaticBase();
+  if (!saveOnly) await ensureAutomaticBase();
   const result = await capturedQA(captureState.editBlob);
   if (
     window.SemanticAnnotationEngine.isStaleQa(
@@ -101,12 +101,16 @@ export function bindQuality() {
     captureState.busy = true;
     buttons();
     try {
-      await analyzeEdit();
+      if (format === "video") await analyzeEdit({autoAccept:false,saveOnly:true});
+      else await analyzeEdit();
     } catch (e) {
       status(e.message);
     } finally {
       captureState.busy = false;
       buttons();
+    }
+    if (format === "video" && captureState.pending?.attempt) {
+      await save("accepted", false, true, true);
     }
   };
 }
