@@ -75,6 +75,7 @@ export async function restoreSavedFrame(d) {
   renderSemanticInspector();
   drawPolygons();
   paintAnnotation();
+  if(format==="video")window.mouherRestoreDraft?.(d.record?.step);
   buttons();
   return true;
 }

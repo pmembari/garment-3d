@@ -16,6 +16,7 @@ import { learnFromKeyframes } from "./fewshot.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
 import { trackFromPrevious } from "./temporal.mjs";
+import { bindDrafts } from "./drafts.mjs";
 import { bindUnified } from "./unified.mjs";
 import { bindEditor, openEditor } from "./editor.mjs";
 import { recordingBitrate, videoCameraError } from "./resolution.mjs";
@@ -94,6 +95,7 @@ async function loadFrame() {
     if(captureState.pending?.attempt)await eco("discard",{session:captureState.session,attempt:captureState.pending.attempt});
     close();
     await prepareFrame(s, {rawOnly:true});
+    window.mouherRestoreDraft?.(s.id);
     status("Raw frame ready. Draw annotations or explicitly run segmentation.");
   }catch(e){status(e.message);}
   finally{captureState.busy=false;buttons();}
@@ -186,12 +188,13 @@ export function bindVideoReview() {
   bindBatch(prepareFrame);
   bindModelManager();
   window.mouherRefreshBatch=updateBatchControls;
-  bindTimeline({run:(ids,force,pipeline)=>processBatch(prepareFrame,0,ids,force,pipeline),save:async payload=>{
+  bindTimeline({run:(ids,force,pipeline,keys)=>processBatch(prepareFrame,0,ids,force,pipeline,keys),save:async payload=>{
     const manifest=await (await post("timeline",{session:captureState.session,...payload})).json();
     applyManifest(manifest);render();
   }});
   bindEditor(async (blob,name,project)=>ingest(blob,name,project));
   bindUnified();
+  bindDrafts();
   const receive = (blob,name) => openEditor(blob,name);
   $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};
   $("videoResample").onclick=resample;

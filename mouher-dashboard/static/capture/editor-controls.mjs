@@ -15,6 +15,7 @@ export function invalidate(
 ) {
   captureState.dirty = true;
   captureState.annotationRevision++;
+  if(format==="video")window.mouherStoreDraft?.();
   captureState.qaGeneration++;
   if (captureState.pending) {
     captureState.pending.passed = false;

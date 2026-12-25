@@ -56,6 +56,7 @@ export async function save(state, automatic = false, optional = false, corrected
     const refreshed = await eco("session", { session: captureState.session });
     captureState.records = new Map(refreshed.records.map((r) => [r.step, r]));
     captureState.pending=null;
+    if(format==="video")window.mouherClearDraft?.(s.id);
     invalidateFrameCache();
     if (format !== "video" && simple && captureState.index < steps.length - 1) captureState.index++;
     if(format === "video") {
@@ -92,6 +93,10 @@ export async function navigate(i) {
     $("studioStep").value = String(captureState.index);
     return;
   }
+  if(format==="video"&&captureState.dirty&&captureState.editBlob){
+    if(!window.mouherStoreDraft?.()){status("Draft could not be saved; navigation cancelled.");return;}
+    captureState.dirty=false;
+  }
   if ((captureState.pending || captureState.dirty || (format !== "video" && captureState.editBlob)) && !confirm("Discard unsaved attempt?")) {
     $("studioStep").value = String(captureState.index);
     return;
@@ -107,6 +112,7 @@ export async function navigate(i) {
   close();
   captureState.box = null;
   captureState.index = i;
+  if(format==="video"){try{localStorage.setItem("mouherLastFrame-"+captureState.session,steps[i].id);}catch{}}
   render(format === "video");
   if (format === "video") window.dispatchEvent(new Event("mouher-video-step"));
 }
@@ -167,6 +173,7 @@ export function bindSession() {
     try {
       if (captureState.pending?.attempt)
         await eco("discard", { session: captureState.session, attempt: captureState.pending.attempt });
+      if(format==="video")window.mouherClearDraft?.(steps[captureState.index].id);
       clearPreview();
       status("Unsaved attempt discarded. Open camera to recapture.");
       if (captureState.records.get(steps[captureState.index].id)?.kind === "photo")
@@ -264,6 +271,7 @@ export function bindSession() {
       if (format === "video") await window.mouherRestoreVideo();
       captureState.index = steps.findIndex((s) => !captureState.records.has(s.id));
       if (captureState.index < 0) captureState.index = steps.length - 1;
+      if(format==="video"){const last=localStorage.getItem("mouherLastFrame-"+captureState.session);const i=steps.findIndex(s=>s.id===last);if(i>=0)captureState.index=i;}
       render();
       if(format==="video"&&steps[captureState.index].kind==="photo"&&!captureState.records.has(steps[captureState.index].id))await window.mouherLoadCurrentVideoFrame?.();
       status(format === "video" ? "Ready. Record or import video, then select frames." : "Ready. Follow the picture and instructions.");

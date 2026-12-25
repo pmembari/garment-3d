@@ -17,7 +17,7 @@ export async function learnFromKeyframes(step,override=null){
   });
   const r=await fetch("/api/capture/video/fewshot",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({
     session:captureState.session,step,mode,fresh,classes:semanticEditor.export().classes,
-    reference:captureState.learningReference,samples:Number($("videoLearningSamples").value),
+    reference:captureState.learningReference,referenceKeys:mode==="interpolate"?captureState.learningKeys:null,samples:Number($("videoLearningSamples").value),
     similarity:Number($("videoLearningSimilarity").value),edge:Number($("videoEdge").value),deep:$("videoDino").checked
   })});
   const d=await r.json();if(!r.ok)throw Error(d.error);

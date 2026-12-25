@@ -1,3 +1,5 @@
+import { navigate } from "./session.mjs";
+import { format,steps } from "./configuration.mjs";
 import { status } from "./capture-ui.mjs";
 import { $ } from "./configuration.mjs";
 import { invalidate, requestRender, setTool } from "./editor-controls.mjs";
@@ -343,6 +345,10 @@ export function bindGestures() {
   };
 
   window.addEventListener("keydown", (e) => {
+    if(format==="video"&&!e.defaultPrevented&&!e.isComposing&&!document.activeElement?.isContentEditable&&!["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)&&!captureState.busy&&!captureState.opening&&!captureState.stream&&!captureState.videoEditorOpen){
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"&&captureState.editBlob){e.preventDefault();$("studioPolygonAnalyze").click();return;}
+      if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&["ArrowLeft","ArrowRight"].includes(e.key)&&!captureState.draft.length&&!captureState.gesture&&!captureState.vertex){e.preventDefault();if(!e.repeat)navigate(Math.max(0,Math.min(steps.length-1,captureState.index+(e.key==="ArrowRight"?1:-1)*(e.shiftKey?10:1))));return;}
+    }
     if (
       captureState.busy ||
       !captureState.editBlob ||

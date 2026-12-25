@@ -34,7 +34,11 @@ def register_fewshot(app,eco_path):
                     rows=[r for r in rows if r["step"]==d["reference"]]
                 if mode=="interpolate":
                     active=set(manifest.get("timelineOrder",rank))
-                    rows=bracket([row for row in rows if row["step"] in active],rank,step)
+                    keys=d.get("referenceKeys")
+                    if not isinstance(keys,list) or len(keys)<2 or any(not isinstance(k,str) or k not in active for k in keys):raise ValueError("Select valid manual reference keyframes")
+                    valid=[row for row in rows if row["step"] in keys]
+                    if len(valid)!=len(set(keys)):raise ValueError("Selected reference no longer available")
+                    rows=bracket(valid,rank,step)
                 else:
                     rows=rows[:1 if mode=="one" else maximum]
                 if not rows:return jsonify(references=[],classes=[])

@@ -40,8 +40,10 @@ export function updateBatchControls() {
 
 export function bindBatch(prepareFrame) {
   $("videoBatchStart").onclick = () => {
-    const job=resumeJob?.session===captureState.session?resumeJob:null;
-    return job?processBatch(prepareFrame,0,job.ids,job.force,job.pipeline):processBatch(prepareFrame);
+    let job=resumeJob?.session===captureState.session?resumeJob:null;
+    if(!job){try{job=JSON.parse(localStorage.getItem("mouherInference-"+captureState.session)||"null");}catch{}}
+    if(job&&!job.ids?.length)job=null;
+    return job?processBatch(prepareFrame,0,job.ids,job.force,job.pipeline,job.keys):processBatch(prepareFrame);
   };
   $("videoTimelineStop").onclick = () => $("videoBatchStop").click();
   $("videoBatchStop").onclick = () => {
@@ -53,7 +55,7 @@ export function bindBatch(prepareFrame) {
   };
 }
 
-export async function processBatch(prepareFrame, start=0, selected=null, force=false, pipeline="initial") {
+export async function processBatch(prepareFrame, start=0, selected=null, force=false, pipeline="initial", keys=null) {
   if (captureState.busy || captureState.rec?.state === "recording" || !captureState.db) return;
   const order=captureState.sourceOrder||steps.map(s=>s.id);
   const frames = steps.slice(start).filter(s => s.kind === "photo" && (!selected||selected.includes(s.id))).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
@@ -66,10 +68,15 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
   if(pipeline==="interpolate" && frames.some(s=>!captureState.records.has(s.id))){status("Run initial segmentation on missing frames before interpolation.");return;}
   const mode = $("videoApproval").value;
   captureState.learningReference=steps[captureState.index]?.id;
+  captureState.learningKeys=pipeline==="interpolate"?keys:null;
+  if(pipeline==="interpolate"&&(!Array.isArray(keys)||keys.length<2)){status("Select bounding manual keyframes first.");return;}
   stopRequested = false;
   captureState.inferenceStopping=false;
   const remaining=new Set(frames.map(s=>s.id));
   resumeJob=null;
+  const jobKey="mouherInference-"+captureState.session;
+  const persistJob=()=>{try{localStorage.setItem(jobKey,JSON.stringify({session:captureState.session,ids:[...remaining],force,pipeline,keys}));}catch{}};
+  persistJob();
   captureState.videoBatchRunning = true;
   $("videoTimelineStop").disabled=false;
   captureState.busy = true;
@@ -83,7 +90,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       if (stopRequested) break;
       const existing=captureState.records.get(s.id);
       if(start>0 && existing?.temporal?.keyframe) break;
-      if(existing?.temporal?.keyframe || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);continue;}
+      if(existing?.temporal?.keyframe || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();continue;}
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
       $("studioStep").value = String(captureState.index);
@@ -105,7 +112,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
         captureState.records.set(s.id,result.record);
         invalidateFrameCache();
         captureState.pending = null;
-        remaining.delete(s.id);
+        remaining.delete(s.id);persistJob();
       } catch (e) {
         if(stopRequested)break;
         failures.set(s.id, e.message);
@@ -118,7 +125,9 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     }
   } catch(e) { status(e.message); }
   finally {
-    if(stopRequested)resumeJob={session:captureState.session,ids:[...remaining],force,pipeline};
+    if(stopRequested){resumeJob={session:captureState.session,ids:[...remaining],force,pipeline,keys};persistJob();}
+    else{try{localStorage.removeItem(jobKey);}catch{}}
+    captureState.learningKeys=null;
     captureState.inferenceStopping=false;
     captureState.videoBatchRunning=false;
     $("videoTimelineStop").disabled=true;
