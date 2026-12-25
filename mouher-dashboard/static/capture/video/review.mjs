@@ -16,6 +16,8 @@ import { learnFromKeyframes } from "./fewshot.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
 import { trackFromPrevious } from "./temporal.mjs";
+import { refineFrame,refinementOptions } from "../refinement.mjs";
+import { restoreSavedFrame } from "../restore-frame.mjs";
 import { mergeManualAnnotations } from "./manual-preservation.mjs";
 import { bindDrafts } from "./drafts.mjs";
 import { bindUnified } from "./unified.mjs";
@@ -102,7 +104,7 @@ async function loadFrame() {
   finally{captureState.busy=false;buttons();}
 }
 
-async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial",draft=null}={}) {
+async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial",draft=null,refineOptions=null}={}) {
     const existing=captureState.records.get(s.id);
     const savedManual=!rawOnly&&pipeline==="initial"&&existing?await eco("review",{session:captureState.session,step:s.id}):null;
     if(savedManual&&!savedManual.annotationState&&!draft?.state)throw Error("Saved manual annotations unavailable; previous record preserved");
@@ -116,6 +118,7 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
     captureState.editZoom=null;captureState.capturedPose=null;
     $( "studioPolygonEditor").hidden=false;
     await $("studioPhoto").decode();
+    if(pipeline==="refine"){const saved=await eco("review",{session:captureState.session,step:s.id});if(!saved.annotationState||!saved.baseMask)throw Error("Run initial segmentation first");if(!await restoreSavedFrame(saved))throw Error("Cannot restore saved annotations");refineFrame({quiet:true,options:refineOptions});return;}
     if(rawOnly){captureState.manualBase=true;drawPolygons();return;}
     await checkpoint();
     try{captureState.capturedScene=await window.MouherScene.photo(blob);}catch(_){}
@@ -155,6 +158,7 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
         drawPolygons();
       }
     }
+    if(pipeline==="initial"&&$("refineAuto").checked)refineFrame({quiet:true,options:refineOptions||refinementOptions()});
     await checkpoint();
     if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
       throw Error("Adaptation produced an empty mask; previous saved mask preserved");

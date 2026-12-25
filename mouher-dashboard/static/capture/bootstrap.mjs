@@ -3,6 +3,7 @@ import { bindCameraRoi } from "./camera-roi.mjs";
 import { bindCaptureUi } from "./capture-ui.mjs";
 import { bindConfigurationEvents } from "./configuration-events.mjs";
 import { bindEditorControls } from "./editor-controls.mjs";
+import { bindRefinement } from "./refinement.mjs";
 import { bindGestures } from "./gestures.mjs";
 import { bindLighting } from "./lighting.mjs";
 import { bindOrientationGuide } from "./orientation-guide.mjs";
@@ -30,6 +31,7 @@ export function startCaptureStudio() {
   bindViewport();
   bindRegions();
   bindGestures();
+  bindRefinement();
   bindSegmentation();
   bindQuality();
   bindVideoReview();

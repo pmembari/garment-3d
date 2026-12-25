@@ -119,6 +119,7 @@
                 <input id="annotationZoom" type="range" min="100" max="300" value="100"></label></div>
             <div class="annotation-workspace">
               <nav class="annotation-tools" aria-label="Annotation tools"><button type="button" data-annotation-tool="select" title="Select (Q)" aria-label="Select (Q)">↖</button>
+<button type="button" data-annotation-tool="fillhole" title="Fill enclosed hole" aria-label="Fill enclosed hole">◉</button>
 <button type="button" data-annotation-tool="include" title="Add polygon (P)" aria-label="Add polygon (P)">⬠</button>
 <button type="button" data-annotation-tool="exclude" title="Remove polygon (X)" aria-label="Remove polygon (X)">⊖</button>
 <button type="button" data-annotation-tool="brush" title="Brush (B)" aria-label="Brush (B)">＋</button>
@@ -136,7 +137,7 @@
                       preserveAspectRatio="none" aria-label="Annotation canvas"></svg></section>
                 </div><img id="studioMask" hidden alt="Foreground mask">
               </div>
-              <div class="annotation-inspector">{% if request.args.get("format") == "video" %}<details id="unifiedQuality" class="annotation-panel" open><summary>Image verification</summary><p id="unifiedLiveQA" role="status">Camera off — recorded frame QA below.</p></details><div id="unifiedProjectList" hidden></div><div id="unifiedCaptureSettings" hidden></div>{% endif %}<label class="annotation-width">Panel width <input
+              <div class="annotation-inspector">{% if request.args.get("format") == "video" %}<details id="unifiedQuality" class="annotation-panel" open><summary>Image verification</summary><p id="unifiedLiveQA" role="status">Camera off — recorded frame QA below.</p></details><div id="unifiedProjectList" hidden></div><div id="unifiedCaptureSettings" hidden></div>{% endif %}<details class="annotation-panel"><summary>Mask Refinement</summary><label>Maximum hole area (full-resolution px²) <input id="refineArea" type="number" min="1" max="20000" value="300"></label><label>Method <select id="refineMethod"><option value="hybrid">Conservative hybrid</option><option value="nearest">Nearest neighbour</option><option value="majority">Boundary majority</option></select></label><p>Closed holes only. Manual exclusions and existing foreground are protected.</p><button id="refinePreview" type="button">Preview count</button><button id="refineApply" type="button">Apply to current frame</button><button id="refineRange" type="button">Apply to selected frames</button><label><input id="refineAuto" type="checkbox"> Refine after initial inference</label></details><label class="annotation-width">Panel width <input
                     id="annotationPanelWidth" type="range" min="200" max="440" value="280"></label>
                 <section id="studioPolygonControls" hidden>
                   <details class="annotation-panel annotation-light-panel">
@@ -234,7 +235,7 @@
                   <details class="annotation-panel">
                     <summary>Refinement</summary><select id="studioPolygonMode" hidden>
                       <option value="select">Select annotation</option>
-                      <option value="include">Add polygon</option>
+                      <option value="fillhole">Fill hole</option><option value="include">Add polygon</option>
                       <option value="exclude">Subtract polygon</option>
                       <option value="smart">Foreground point</option>
                       <option value="negative">Background point</option>

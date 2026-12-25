@@ -1,3 +1,4 @@
+import { refineFrame } from "./refinement.mjs";
 import { copyAnnotations,pasteAnnotations,selectAllAnnotations,clearSelection,beginMove,moveSelection,cancelMove,selectAI,deleteAI } from "./segment-interaction.mjs";
 import { navigate } from "./session.mjs";
 import { format,steps } from "./configuration.mjs";
@@ -78,6 +79,7 @@ export function bindGestures() {
     if(e.button!==0){e.preventDefault();return;}
     const p = point(e);
     e.preventDefault();
+    if(captureState.mode==="fillhole"){try{refineFrame({seed:p});}catch(err){status(err.message);}return;}
     if (captureState.mode === "pan") {
       captureState.gesture = {
         kind: "pan",

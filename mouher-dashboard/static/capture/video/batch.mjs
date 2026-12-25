@@ -3,6 +3,7 @@ import { captureState, semanticEditor } from "../state.mjs";
 import { buttons, clearPreview, eco, render, status } from "../capture-ui.mjs";
 import { close } from "../camera-lifecycle.mjs";
 import { invalidateFrameCache } from "../review.mjs";
+import { refinementOptions } from "../refinement.mjs";
 import { analyzeEdit } from "../quality.mjs";
 
 let stopRequested = false;
@@ -66,6 +67,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     if(![...captureState.records.values()].some(r=>r.temporal?.keyframe)){status("No corrected keyframes found. Save & Apply a manual correction first.");return;}
   }
   if(pipeline==="interpolate" && frames.some(s=>!captureState.records.has(s.id))){status("Run initial segmentation on missing frames before interpolation.");return;}
+  const options=refinementOptions();
   const mode = $("videoApproval").value;
   captureState.learningReference=steps[captureState.index]?.id;
   captureState.learningKeys=pipeline==="interpolate"?keys:null;
@@ -93,7 +95,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       if (stopRequested) break;
       const existing=captureState.records.get(s.id);
       if(start>0 && pipeline!=="initial" && existing?.temporal?.keyframe) break;
-      if((existing?.temporal?.keyframe && (pipeline!=="initial"||!force)) || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();skipped++;continue;}
+      if((existing?.temporal?.keyframe && (!["initial","refine"].includes(pipeline)||!force)) || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();skipped++;continue;}
       if(pipeline!=="initial"&&window.mouherHasDraft?.(s.id)){failures.set(s.id,"Unsaved draft exists — open and save it before adaptation");continue;}
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
@@ -102,13 +104,13 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       try {
         const draft=pipeline==="initial"?window.mouherReadDraft?.(s.id):null;
         if(draft?.draft?.length)throw Error("Finish or cancel the unfinished polygon before inference");
-        await prepareFrame(s,{checkpoint,pipeline,draft});
+        await prepareFrame(s,{checkpoint,pipeline,draft,refineOptions:options});
         if(stopRequested)break;
         await analyzeEdit({autoAccept:false,saveOnly:true});
         const p = captureState.pending;
         if(stopRequested){if(p?.attempt)await eco("discard",{session:captureState.session,attempt:p.attempt});captureState.pending=null;break;}
         if (!p?.attempt) throw Error("No usable analysis artifacts; review raw frame");
-        const auto = !draft && !existing?.temporal?.keyframe && pipeline !== "interpolate" && mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
+        const auto = pipeline!=="refine" && !draft && !existing?.temporal?.keyframe && pipeline !== "interpolate" && mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
         const result = await eco("accept", {
           session:captureState.session, step:s.id, attempt:p.attempt,
           manualApproved:false, autoApproved:auto, deferReview:!auto,

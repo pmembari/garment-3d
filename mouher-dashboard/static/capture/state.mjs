@@ -101,6 +101,7 @@ export const TOOLS = new Set([
   "region",
   "box",
   "pan",
+  "fillhole",
 ]);
 
 export const REGION_BASE_CLASS = 4;
