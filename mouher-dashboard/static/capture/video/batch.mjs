@@ -26,6 +26,8 @@ export function updateBatchControls() {
   progress.max = Math.max(1, frames.length);
   progress.value = saved.length + frames.filter(s => !captureState.records.has(s.id) && failures.has(s.id)).length;
   $("videoBatchStatus").textContent = progress.value + " / " + frames.length + " processed · " + approved + " approved · " + (saved.length-approved) + " to review · " + failures.size + " failed";
+  const diagnostic=$("videoTimelineDiagnostics");
+  if(diagnostic){diagnostic.replaceChildren();for(const s of frames){const record=captureState.records.get(s.id);if(!failures.has(s.id)&&!record?.temporal?.keyframe&&record?.temporal?.changedPixels==null)continue;const line=document.createElement("div");line.textContent=s.title+" — "+(failures.get(s.id)||(record.temporal.keyframe?"Manual reference":record.temporal.changedPixels+" changed pixels; "+(record.temporal.correctionPixels||0)+" correction pixels; "+(record.temporal.references||[]).length+" references"));diagnostic.append(line);}}
   const list = $("videoBatchResults");
   list.replaceChildren();
   for (const s of frames) {
@@ -121,10 +123,12 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     $("videoTimelineStop").disabled=true;
     captureState.busy=false;
     const index=steps.findIndex(s=>captureState.records.get(s.id)?.state==="review_pending");
-    if(!stopRequested && index>=0) captureState.index=index;
-    render();
+    if(!stopRequested && failures.size){const failed=steps.findIndex(s=>failures.has(s.id));if(failed>=0)captureState.index=failed;}
+    else if(!stopRequested && index>=0) captureState.index=index;
+    render(true);
+    if(failures.size&&$("videoTimelineDiagnostics"))$("videoTimelineDiagnostics").parentElement.open=true;
     updateBatchControls();
     buttons();
-    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : failures.size ? "Batch finished with "+failures.size+" errors. See Frame processing results." : "Batch finished. Export processed frames; review is optional.");
+    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : failures.size ? "Batch finished with "+failures.size+" errors. First: "+[...failures.values()][0] : "Batch finished. Export processed frames; review is optional.");
   }
 }

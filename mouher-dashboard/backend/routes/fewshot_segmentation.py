@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 from flask import request,jsonify
 from backend.capture.fewshot import match
+from backend.capture.correction_transfer import correction_delta,transfer
 
 
 def register_fewshot(app,eco_path):
@@ -39,7 +40,7 @@ def register_fewshot(app,eco_path):
                 # Canonical IDs from nearest reference; remap by name across keyframes.
                 classes={c["id"]:c for c in d.get("classes",[])}
                 names={c["name"].casefold():i for i,c in classes.items()}
-                refs=[];used=[]
+                refs=[];used=[];corrections=[];warnings=[]
                 for row in rows:
                     source=cv2.imread(str(root/row["file"]))
                     mask=cv2.imread(str(root/row["semanticMask"]),cv2.IMREAD_GRAYSCALE)
@@ -52,12 +53,26 @@ def register_fewshot(app,eco_path):
                             if ident is None:raise ValueError("Class limit reached")
                             names[name]=ident
                         ident=names[name];classes[ident]={**c,"id":ident};lut[c["id"]]=ident
-                    refs.append((source,lut[mask]))
+                    mapped=lut[mask]
+                    base=cv2.imread(str(root/row["baseMask"]),cv2.IMREAD_GRAYSCALE) if row.get("baseMask") else None
+                    delta=correction_delta(mapped,lut[base]) if base is not None and base.shape==mask.shape else None
+                    refs.append((source,mapped))
+                    if delta is not None:corrections.append((source,delta,row["step"]))
                     used.append({"step":row["step"],"revision":row["temporal"].get("revision",0)})
                 if not refs:return jsonify(references=[],classes=[])
                 out,coverage=match(current,fresh,refs,similarity,edge,d.get("deep") is True)
+                protected=np.zeros(fresh.shape,bool)
+                # Closest keyframe wins; more distant references fill remaining edits.
+                for source,delta,ref_step in corrections:
+                    try:
+                        candidate,use=transfer(source,current,delta,out)
+                        use &= ~protected
+                        out[use]=candidate[use];protected |= use
+                    except (ValueError,cv2.error) as exc:
+                        warnings.append(ref_step+": "+str(exc))
+                changed=int(np.count_nonzero(out!=fresh))
                 ok,png=cv2.imencode(".png",out)
                 if not ok:raise ValueError("Cannot encode mask")
-                return jsonify(mask=base64.b64encode(png.tobytes()).decode("ascii"),classes=list(classes.values()),references=used,coverage=coverage)
+                return jsonify(mask=base64.b64encode(png.tobytes()).decode("ascii"),classes=list(classes.values()),references=used,coverage=coverage,changedPixels=changed,correctionPixels=int(protected.sum()),warnings=warnings)
         except Exception as e:
             return jsonify(error=str(e)),400

@@ -118,11 +118,11 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
       if(!saved.semanticMask||!saved.annotationState)throw Error("Run initial segmentation first: no saved semantic mask");
       semanticEditor.importState({version:2,classes:saved.annotationState.classes,annotations:[],objects:[]});
       captureState.reopenedBaseLabels=await decodeLabelMask(saved.semanticMask);
+      captureState.manualBase=false;captureState.mobileResult=null;captureState.selectedRegions=null;
       captureState.editBlob=await (await post("frame",{session:captureState.session,step:s.id})).blob();
       baseChanged();
       await checkpoint();
-      if($("videoLearning").value==="hybrid")await trackFromPrevious(s.id);
-      await checkpoint();
+      // Apply corrected-reference matching first; unrelated previous-frame flow must not block it.
       await learnFromKeyframes(s.id);
     }else{
       let mobileError=null;

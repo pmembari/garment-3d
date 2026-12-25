@@ -297,7 +297,7 @@ def eco_accept():
                                           "parent": None if keyframe else parent, "parentRevision": temporal.get("parentRevision"),
                                           "confidence": temporal.get("confidence"), "stale": False,
                                           "references": temporal.get("references", []), "learningMode": temporal.get("learningMode"),
-                                          "featureCoverage": temporal.get("featureCoverage")}
+                                          "featureCoverage": temporal.get("featureCoverage"), "changedPixels": temporal.get("changedPixels"), "correctionPixels": temporal.get("correctionPixels")}
                 record["workflowState"] = record["state"]
                 pose = d.get("estimatedPose")
                 if (

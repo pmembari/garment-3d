@@ -25,6 +25,6 @@ export async function learnFromKeyframes(step){
   semanticEditor.importState({version:2,classes:d.classes,annotations:[],objects:[]});
   captureState.reopenedBaseLabels=await decodeLabelMask(d.mask);
   captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.manualBase=false;baseChanged();
-  captureState.temporal={...captureState.temporal,references:d.references,learningMode:mode,featureCoverage:d.coverage};
-  status("Guided segmentation: "+d.references.length+" corrected references · "+Math.round(d.coverage*100)+"% feature coverage");
+  captureState.temporal={...captureState.temporal,references:d.references,learningMode:mode,featureCoverage:d.coverage,changedPixels:d.changedPixels,correctionPixels:d.correctionPixels};
+  status("Guided segmentation: "+d.references.length+" references · "+d.changedPixels+" changed pixels · "+d.correctionPixels+" tracked correction pixels"+(d.warnings?.length?" · "+d.warnings.join("; "):""));
 }

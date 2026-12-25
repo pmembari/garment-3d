@@ -3,8 +3,8 @@ import cv2
 import numpy as np
 
 
-def propagate(previous, current, labels, fresh, edge=8):
-    if previous.shape != current.shape or labels.shape != fresh.shape or labels.shape != current.shape[:2]:
+def correspondence(previous, current, labels):
+    if previous.shape != current.shape or labels.shape != current.shape[:2]:
         raise ValueError("Temporal frame dimensions differ")
     h,w=labels.shape
     scale=min(1.,960/max(h,w))
@@ -26,6 +26,12 @@ def propagate(previous, current, labels, fresh, edge=8):
     y,x=np.indices((h,w),dtype=np.float32)
     warped=cv2.remap(labels,x+flow[:,:,0],y+flow[:,:,1],cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT)
     reliable=cv2.resize(valid.astype(np.uint8),(w,h),interpolation=cv2.INTER_NEAREST).astype(bool)
+    return warped,reliable
+
+
+def propagate(previous,current,labels,fresh,edge=8):
+    if labels.shape!=fresh.shape:raise ValueError("Temporal mask dimensions differ")
+    warped,reliable=correspondence(previous,current,labels)
     # A boundary band is uncertain, not unconditional dilation.
     k=max(1,2*int(edge)+1)
     kernel=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k))
