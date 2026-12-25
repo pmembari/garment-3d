@@ -41,9 +41,10 @@ function draw() {
   g.scale(p.flipH?-1:1,p.flipV?-1:1);g.drawImage(v,x,y,w,h,-w/2,-h/2,w,h);
 }
 function closeDialog() { player().pause();el("videoEditor").hidden=true;window.mouherUnifiedMedia?.(); }
-function release() {
+export function releaseClip() {
   closeDialog();player().removeAttribute("src");player().load();
   if(url)URL.revokeObjectURL(url);url=null;clip=null;captureState.videoEditorOpen=false;
+  segments=[];undo=[];redo=[];last=null;filename=null;
   el("videoReopenEditor").hidden=true;buttons();
 }
 export function openEditor(blob,name) {
@@ -87,7 +88,7 @@ export function bindEditor(handler) {
     const b=clip,n=filename;if(!b)return;
     closeDialog();captureState.videoEditorOpen=false;
     const ok=await apply(b,n,project);
-    if(ok)release();
+    if(ok)releaseClip();
     else {captureState.videoEditorOpen=true;el("videoEditor").hidden=false;window.mouherUnifiedMedia?.();buttons();}
   }
   el("editSkip").onclick=()=>submit(null);

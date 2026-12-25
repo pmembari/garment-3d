@@ -95,6 +95,7 @@ export function render(preserve = false) {
   $("studioSaved").hidden = false;
   showQA(null);
   buttons();
+  if(format==="video")updateAnnotationSteps();
   if (old?.kind === "photo") setTimeout(() => reviewSaved(s.id), 0);
 }
 
@@ -181,6 +182,7 @@ export function buttons() {
   if (format === "video") $("studioNext").disabled = locked || captureState.index === steps.length - 1;
   $("studioNew").disabled = locked || captureState.videoEditorOpen || !captureState.db;
   $("studioDiscard").disabled = locked || (!captureState.pending && !captureState.editBlob);
+
   if(format==="video")window.mouherUnifiedMedia?.();
 }
 

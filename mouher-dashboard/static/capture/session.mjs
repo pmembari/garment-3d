@@ -265,6 +265,7 @@ export function bindSession() {
       captureState.index = steps.findIndex((s) => !captureState.records.has(s.id));
       if (captureState.index < 0) captureState.index = steps.length - 1;
       render();
+      if(format==="video"&&steps[captureState.index].kind==="photo"&&!captureState.records.has(steps[captureState.index].id))await window.mouherLoadCurrentVideoFrame?.();
       status(format === "video" ? "Ready. Record or import video, then select frames." : "Ready. Follow the picture and instructions.");
     } catch (e) {
       status("Local storage unavailable: " + e.message);

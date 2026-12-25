@@ -3,6 +3,9 @@
 
 <head>
   <meta charset="utf-8">
+  {% if not request.args.get('format') %}
+  <script>const captureQuery=new URLSearchParams(location.search);captureQuery.set("format","video");for(const [k,v] of Object.entries({method:"turntable",detail:"fast",subject:"head"}))if(!captureQuery.has(k))captureQuery.set(k,v);location.replace(location.pathname+"?"+captureQuery);</script>
+  {% endif %}
   <meta name="mouher-control-token" content="{{ token }}">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Mouher Capture</title>
@@ -12,7 +15,7 @@
   <link rel="stylesheet" href="/static/studio-pro.css?v={{ build_revision }}">
 </head>
 
-<body>
+<body{% if request.args.get("format") != "photo" %} class="direct-video"{% endif %}>
   <aside>
     <h1>Mouher</h1>
     <nav><button onclick="location.href='/'">Dashboard</button></nav>

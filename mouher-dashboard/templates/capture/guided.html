@@ -108,7 +108,7 @@
                 id="annotationToggleInspector" aria-pressed="true">Inspector</button><button type="button"
                 id="annotationFocus" aria-pressed="false">Focus</button>
             </div>
-            <div class="annotation-views" aria-label="Image display">{% if request.args.get("format") == "video" %}<button id="unifiedCamera" type="button">Camera</button><button id="unifiedImport" type="button">Import</button><button id="unifiedSettings" type="button">Models / capture settings</button><button id="unifiedNew" type="button">New clip</button>{% endif %}<button
+            <div class="annotation-views" aria-label="Image display">{% if request.args.get("format") == "video" %}<button id="unifiedCamera" type="button">Camera</button><button id="unifiedImport" type="button">Import</button><button id="unifiedSettings" type="button">Models / capture settings</button><button id="unifiedNew" type="button">New project</button><button id="unifiedProjects" type="button">Open project</button><button id="unifiedClose" type="button">Close project</button><button id="unifiedDiscard" type="button">Discard edits</button><button id="unifiedTimeline" type="button" aria-expanded="true">Timeline</button>{% endif %}<button
                 data-annotation-view="original">Original</button><button data-annotation-view="overlay"
                 aria-pressed="true">Overlay</button><button data-annotation-view="regions">Color regions</button><button
                 data-annotation-view="binary">Binary mask</button><button
@@ -136,7 +136,7 @@
                       preserveAspectRatio="none" aria-label="Annotation canvas"></svg></section>
                 </div><img id="studioMask" hidden alt="Foreground mask">
               </div>
-              <div class="annotation-inspector">{% if request.args.get("format") == "video" %}<details id="unifiedQuality" class="annotation-panel" open><summary>Image verification</summary><p id="unifiedLiveQA" role="status">Camera off — recorded frame QA below.</p></details><div id="unifiedCaptureSettings" hidden></div>{% endif %}<label class="annotation-width">Panel width <input
+              <div class="annotation-inspector">{% if request.args.get("format") == "video" %}<details id="unifiedQuality" class="annotation-panel" open><summary>Image verification</summary><p id="unifiedLiveQA" role="status">Camera off — recorded frame QA below.</p></details><div id="unifiedProjectList" hidden></div><div id="unifiedCaptureSettings" hidden></div>{% endif %}<label class="annotation-width">Panel width <input
                     id="annotationPanelWidth" type="range" min="200" max="440" value="280"></label>
                 <section id="studioPolygonControls" hidden>
                   <details class="annotation-panel annotation-light-panel">

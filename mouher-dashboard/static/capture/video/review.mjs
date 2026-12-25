@@ -197,6 +197,7 @@ export function bindVideoReview() {
   $("videoResample").onclick=resample;
 
   window.mouherRestoreVideo=async()=>applyManifest(await (await post("session",{session:captureState.session})).json());
+  window.mouherLoadCurrentVideoFrame=loadFrame;
   $("videoRecordFps").onchange=()=>{if(captureState.stream && !captureState.rec){close();status("Reopen camera to apply FPS.");}};
   $("videoStart").onclick=()=>{
     if(!cameraReady() || captureState.busy)return;

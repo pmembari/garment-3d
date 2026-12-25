@@ -1,5 +1,5 @@
 import { close } from "./camera-lifecycle.mjs";
-import { $, params, simple } from "./configuration.mjs";
+import { $, params, simple, format } from "./configuration.mjs";
 import { captureState } from "./state.mjs";
 
 export function bindConfigurationEvents() {
@@ -7,7 +7,7 @@ export function bindConfigurationEvents() {
     $("studioConfigure").click();
   };
 
-  $("studioConfigPanel").hidden = simple && params.has("subject");
+  $("studioConfigPanel").hidden = format === "video" || (simple && params.has("subject"));
 
   $("studioChange").onclick = () => {
     if (!captureState.busy && !captureState.opening) {

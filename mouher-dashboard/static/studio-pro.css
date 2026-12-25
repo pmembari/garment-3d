@@ -58,3 +58,42 @@
 #annotationShell.unified-video #videoControls h3{font-size:13px}
 #annotationShell.unified-video #unifiedLiveQA{font-size:12px;overflow-wrap:anywhere}
 @media(max-width:600px){#annotationShell.unified-video #unifiedRecordBar{flex-wrap:nowrap;overflow-x:auto}#annotationShell.unified-video #unifiedRecordBar button{flex:none}#annotationShell.unified-video #unifiedClipTools{max-height:28dvh}}
+
+/* Direct entry and bounded responsive workspace. */
+body.direct-video{margin:0;overflow:hidden;background:#101116}
+body.direct-video>aside,body.direct-video>main>h1,body.direct-video>main>p,body.direct-video>main>nav{display:none!important}
+body.direct-video #captureStudio>h2{display:none}
+#annotationShell.unified-video{--tools-width:52px;--inspector-width:clamp(210px,22vw,300px);height:100vh;height:100dvh;max-height:100dvh;overflow:hidden}
+#annotationShell.unified-video .annotation-tools{align-items:center;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;min-width:0;padding:4px}
+#annotationShell.unified-video .annotation-tools::-webkit-scrollbar{display:none}
+#annotationShell.unified-video .annotation-tools button{flex:0 0 34px;min-height:34px;width:36px;margin:0}
+#annotationShell.unified-video.hide-tools .annotation-tools{display:none!important}
+#annotationShell.unified-video .annotation-workspace{min-height:0;flex:1 1 0}
+#annotationShell.unified-video .annotation-footer{max-height:42dvh;overflow-y:auto;overflow-x:hidden;flex-shrink:0;padding-bottom:max(6px,env(safe-area-inset-bottom))}
+#annotationShell.unified-video .annotation-views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+#annotationShell.unified-video .annotation-views>*{flex-shrink:0}
+#annotationShell.unified-video .annotation-header{flex-wrap:nowrap;overflow-x:auto}
+#annotationShell.unified-video .annotation-header>*{flex-shrink:0}
+#annotationShell.unified-video #videoTimelineTools{min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+#annotationShell.unified-video .studio-range,#annotationShell.unified-video .studio-jobs{flex-wrap:nowrap;flex-shrink:0}
+#annotationShell.unified-video #annotationFilmstrip{min-height:64px;max-height:76px;overflow-x:auto;overflow-y:hidden}
+#annotationShell.unified-video.timeline-collapsed #annotationFilmstrip{display:none!important}
+#annotationShell.unified-video.timeline-collapsed #videoTimelineTools{max-height:38px}
+#annotationShell.unified-video #unifiedProjectList button{display:block;width:100%;margin:4px 0;text-align:left}
+#annotationShell.unified-video #studioConfigPanel{background:transparent;padding:0;margin:0;border:0}
+#annotationShell.unified-video #studioConfigPanel h3{font-size:12px}
+#annotationShell.unified-video #studioConfigPanel select{width:100%;max-width:100%}
+#annotationShell.unified-video #unifiedCaptureSettings{overflow-wrap:anywhere}
+@media(max-width:760px){
+#annotationShell.unified-video .annotation-workspace,#annotationShell.unified-video.hide-tools .annotation-workspace,#annotationShell.unified-video.hide-inspector .annotation-workspace{display:flex;flex-direction:column;position:relative;overflow:hidden}
+#annotationShell.unified-video .annotation-stage{order:0;flex:1 1 0;min-height:0}
+#annotationShell.unified-video .annotation-tools{order:1;flex:0 0 44px;flex-direction:row;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;max-height:44px}
+#annotationShell.unified-video .annotation-tools button{flex:0 0 42px;width:42px;height:40px}
+#annotationShell.unified-video .annotation-inspector{position:absolute;inset:auto 0 0;max-height:65%;overflow-y:auto;z-index:12;background:#181a21f8}
+#annotationShell.unified-video .annotation-footer{max-height:34dvh}
+#annotationShell.unified-video #unifiedMedia{flex-direction:column}
+#annotationShell.unified-video #editVideoPreview,#annotationShell.unified-video #editCropPreview{width:100%!important;max-height:49%!important}
+#annotationShell.unified-video #unifiedRecordBar{flex-wrap:nowrap;overflow-x:auto}
+#annotationShell.unified-video .annotation-views button,#annotationShell.unified-video .annotation-header button{min-height:40px}
+}
+@media(max-height:500px) and (orientation:landscape){#annotationShell.unified-video .annotation-footer{max-height:30dvh}#annotationShell.unified-video .annotation-header,#annotationShell.unified-video .annotation-views{padding:2px 6px}}
