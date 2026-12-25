@@ -275,9 +275,10 @@ def extract_session(root, data):
                  row.get("quality", {}).get("geometry", {}).get("stage") == "video_annotation" and
                  not row.get("quality", {}).get("warnings"))) and
                 row.get("quality", {}).get("passed") is True)
+    all_rows = dataset_records(root)
     rows = [
         row
-        for row in dataset_records(root)
+        for row in all_rows
         if row.get("kind") == "photo"
         and eligible(row)
     ]
@@ -308,6 +309,16 @@ def extract_session(root, data):
             (out / sub).mkdir(parents=True, exist_ok=True)
     frames = []
     skipped = []
+    if video_session:
+        requested = selected_steps if selected_steps is not None else manifest_order
+        by_step = {r["step"]: r for r in all_rows}
+        included = {r["step"] for r in rows}
+        for step in requested:
+            if step in included:
+                continue
+            row = by_step.get(step)
+            reason = ("Not processed" if row is None else "Stale reference" if row.get("temporal", {}).get("stale") else "Excluded by review filter or timeline")
+            skipped.append({"step": step, "reason": reason})
     used_names = set()
     try:
         for row in rows:
@@ -346,6 +357,8 @@ def extract_session(root, data):
                 y1 = min(height, int(ys.max()) + 1 + pad)
                 crop_mask = mask[y0:y1, x0:x1]
                 extracted = foreground_pixels(image, mask, options["backgroundTreatment"])
+                if options["backgroundTreatment"] == "transparent" and not np.array_equal(extracted[:, :, 3], (mask > 0).astype(np.uint8) * 255):
+                    raise ValueError("Export alpha does not match selected mask")
                 frame_id = row.get("frameId") or Path(image_rel).stem
                 frame_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(frame_id))
                 name = frame_id

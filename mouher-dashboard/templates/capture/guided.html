@@ -264,12 +264,12 @@
                     tightly cropped captures locally inside this session's <code>exports/</code> folder.</p>
                   <label>Frames <select id="extractScope">
                       <option value="all">{{ "All saved frames" if request.args.get("format") == "video" else "All accepted frames" }}</option>
-                      <option value="current">Current frame only</option>
+                      <option value="current">Current frame only</option>{% if request.args.get("format") == "video" %}<option value="range">Selected timeline frames</option>{% endif %}
                     </select></label>
                   <label>Foreground <select id="extractMode">
                       <option value="annotations">Annotation polygons only (follows drawn shapes)</option>
                       <option value="selected">Selected annotation only (current frame)</option>
-                      <option value="subject" selected>Subject foreground (base + annotations)</option>
+                      <option value="view" selected>Match current editor view</option><option value="subject">Subject foreground (base + annotations)</option>
                       <option value="foreground">All foreground classes (base + annotations)</option>
                       <option value="class">Selected class (base + annotations)</option>
                     </select></label>
@@ -293,7 +293,7 @@
                   <label><input id="extractAnnotations" type="checkbox" checked> Include annotation state</label>
                   {% if request.args.get("format") == "video" %}<label>Review filter <select id="extractFrameFilter"><option value="processed">All processed frames (including QA failures)</option><option value="passed">QA-passed frames only</option><option value="manual">Manually approved frames only</option></select></label><p class="annotation-region-note">Review is optional. Quality reports are included in the manifest. Invalid or empty masks are skipped.</p>{% else %}<p class="annotation-region-note">Only approved QA-passed frames are exported.</p>{% endif %}
                   <label><input id="extractGaussian" type="checkbox"> Prepare Gaussian Splatting dataset (shared crop, JPEG + masks)</label>
-                  <button id="annotationExtract" type="button">Export foreground dataset</button>
+                  <p class="annotation-region-note">Full-resolution masks. Current editor view matches Foreground or Subject only; other views use all foreground classes. Export saves current pending edits first; other unsaved drafts must be reviewed.</p><button id="previewExportMask" type="button">Preview export mask</button><button id="annotationExtract" type="button">Export foreground dataset</button>
                   <p id="annotationExtractStatus" class="annotation-region-note" role="status"></p>
                 </details>
                 <details class="annotation-panel annotation-qa">

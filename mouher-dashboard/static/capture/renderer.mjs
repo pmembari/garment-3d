@@ -129,7 +129,7 @@ export function paintAnnotation() {
   if (!im.naturalWidth || im.hidden) return;
   const scale = Math.min(
     1,
-    768 / Math.max(im.naturalWidth, im.naturalHeight),
+    (["foreground","subject","binary","semantic"].includes(captureState.view)?Math.max(im.naturalWidth,im.naturalHeight):768) / Math.max(im.naturalWidth, im.naturalHeight),
   );
   const w = Math.max(1, Math.round(im.naturalWidth * scale));
   const h = Math.max(1, Math.round(im.naturalHeight * scale));

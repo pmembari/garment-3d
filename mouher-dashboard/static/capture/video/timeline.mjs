@@ -43,6 +43,7 @@ export function bindTimeline({run,save}){
   $("videoSelectNone").onclick=()=>{selected.clear();anchor=null;paint();};
   function start(force,pipeline){sync();const ids=selected.size?[...selected]:pipeline==="initial"&&steps[captureState.index]?.kind==="photo"?[steps[captureState.index].id]:[];if(!ids.length){status("Select frames first");return;}status("Initial request: "+ids.length+" frame(s) — "+pipeline);run(ids,force,pipeline);}
   $("videoRunSelected").onclick=()=>start(true,"initial");$("videoRedoSelected").onclick=()=>start(true,"adaptive");$("videoResetSelected").onclick=()=>start(true,"initial");
+  window.mouherSelectedFrames=()=>{sync();return [...selected];};
   window.mouherRefineSelected=()=>{sync();if(captureState.busy)return;if(!selected.size){status("Select frames first");return;}if(confirm("Refine enclosed holes in "+selected.size+" selected frames?"))run([...selected],true,"refine");};
   function interpolate(selectedOnly){
     sync();

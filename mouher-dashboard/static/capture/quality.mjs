@@ -66,7 +66,7 @@ export async function analyzeEdit({ autoAccept = true, saveOnly = false } = {}) 
       (captureState.editZoom === null || Math.abs(captureState.editZoom - 1) < 0.05),
   };
   const corrected = captureState.dirty && format === "video";
-  captureState.dirty = false;
+  if(format!=="video")captureState.dirty = false;
   showQA(result.report, captureState.editZoom, captureState.pending.passed);
   showSceneRows(result.report.sceneObjects);
   displayMask(result.mask);

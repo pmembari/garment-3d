@@ -1,3 +1,6 @@
+import { analyzeEdit } from "./quality.mjs";
+import { save } from "./session.mjs";
+import { setView } from "./editor-controls.mjs";
 import { buttons, eco, status } from "./capture-ui.mjs";
 import { $, format, steps } from "./configuration.mjs";
 import { renderSemanticInspector, syncExtractControls } from "./inspector.mjs";
@@ -6,6 +9,8 @@ import { captureState, semanticEditor } from "./state.mjs";
 export function initializeSemanticInspector() {
   const extractMode = $("extractMode");
   if (extractMode) extractMode.onchange = syncExtractControls;
+  const effectiveMode=()=>$("extractMode").value==="view"?(captureState.view==="subject"?"subject":"foreground"):$("extractMode").value;
+  $("previewExportMask").onclick=()=>{const mode=effectiveMode();if(!["foreground","subject"].includes(mode)){status("Choose Foreground or Subject for exact mask preview");return;}setView(mode);status("Full-resolution "+mode+" preview; export uses this mask after saving");};
   const extractButton = $("annotationExtract");
   if (extractButton)
     extractButton.onclick = async () => {
@@ -18,7 +23,7 @@ export function initializeSemanticInspector() {
         if (statusNode) statusNode.textContent = message;
         return;
       }
-      const mode = $("extractMode").value;
+      const mode = effectiveMode();
       const options = {
         session: captureState.session, mode, margin,
         frameFilter: format === "video" ? $("extractFrameFilter").value : "approved",
@@ -32,6 +37,15 @@ export function initializeSemanticInspector() {
         includeAnnotations: $("extractAnnotations").checked,
       };
       let scope = $("extractScope").value;
+      if(scope==="range"){options.steps=window.mouherSelectedFrames?.()||[];if(!options.steps.length){status("Select timeline frames first");return;}}
+      if(format==="video"&&(captureState.dirty||captureState.draft.length)){
+        if(captureState.draft.length){status("Finish or cancel the unfinished polygon before export");return;}
+        if(!confirm("Save current annotation changes before export?"))return;
+        captureState.busy=true;buttons();
+        try{await analyzeEdit({autoAccept:false,saveOnly:true});if(!captureState.pending?.attempt)throw Error("No saved mask");}catch(e){status(e.message);return;}finally{captureState.busy=false;buttons();}
+        if(!await save("accepted",false,true,true)){status("Save failed; export cancelled");return;}
+      }
+      if(format==="video"){const ids=options.steps||(scope==="current"||mode==="selected"?[steps[captureState.index]?.id]:steps.filter(s=>s.kind==="photo").map(s=>s.id));const drafts=ids.filter(id=>window.mouherHasDraft?.(id));if(drafts.length){status("Save remaining drafts before export: "+drafts.join(", "));if(statusNode)statusNode.textContent="Unsaved drafts: "+drafts.join(", ");return;}}
       if (mode === "selected") {
         const selectedId = semanticEditor.selectedAnnotationId;
         if (!selectedId) {
@@ -94,7 +108,7 @@ export function initializeSemanticInspector() {
           ": " +
           result.path;
         status(message);
-        if (statusNode) statusNode.textContent = message + (result.trainingPath ? " | Gaussian input: " + result.trainingPath : "");
+        if (statusNode) statusNode.textContent = message + (result.trainingPath ? " | Gaussian input: " + result.trainingPath : "") + (result.skipped?.length?" | "+result.skipped.map(x=>x.step+": "+x.reason).join("; "):"");
       } catch (error) {
         status(error.message);
         if (statusNode) statusNode.textContent = error.message;

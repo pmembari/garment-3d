@@ -66,7 +66,7 @@ export async function save(state, automatic = false, optional = false, corrected
       $("studioAutoStatus").textContent="Saved locally — inference not started";
       window.mouherRefreshBatch?.();
       status("Annotation saved. Select frames and run guided reprocessing when ready.");
-      return;
+      return true;
     }
     render();
     status(
