@@ -1,3 +1,4 @@
+import { selectedIds,drawAISelection } from "./segment-interaction.mjs";
 import { $ } from "./configuration.mjs";
 import { currentBrushSize } from "./editor-state.mjs";
 import { classColor } from "./renderer.mjs";
@@ -41,7 +42,7 @@ export function drawPolygons() {
   const selectedId = semanticEditor.selectedAnnotationId;
   for (const annotation of semanticEditor.annotations) {
     const color = annotationColor(annotation);
-    const selected = annotation.id === selectedId;
+    const selected = annotation.id === selectedId || selectedIds.has(annotation.id);
     const opacity = annotation.enabled ? (selected ? 0.28 : 0.18) : 0.06;
     const attrs = {
       points: annotation.points
@@ -102,7 +103,7 @@ export function drawPolygons() {
   }
   if (captureState.draft.length) {
     const color = captureState.mode === "exclude" ? "#fb7185" : classColor(semanticEditor.activeClassId);
-    const pts = captureState.draft.map((p) => p.map((v) => v * 1000).join(",")).join(" ");
+    const pts = [...captureState.draft,...(captureState.draftCursor?[captureState.draftCursor]:[])].map((p) => p.map((v) => v * 1000).join(",")).join(" ");
     make("polyline", {
       points: pts,
       fill: captureState.draft.length >= 3 ? color : "none",
@@ -117,6 +118,7 @@ export function drawPolygons() {
       vertexShape(captureState.draft[0][0], captureState.draft[0][1], 7, "none", color);
     }
   }
+  drawAISelection(make);
   for (const p of captureState.prompts) {
     const x = p.point[0] * 1000,
       y = p.point[1] * 1000;

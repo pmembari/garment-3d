@@ -26,6 +26,7 @@ export function resetEditor(preserve = false) {
   captureState.editZoom = null;
   resetLightState();
   captureState.draft = [];
+  captureState.draftCursor=null;captureState.aiSelection=null;
   captureState.seed = null;
   captureState.manualBase = false;
   captureState.dirty = false;

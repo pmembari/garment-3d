@@ -1,3 +1,4 @@
+import { copyAnnotations,pasteAnnotations,selectAllAnnotations,clearSelection,beginMove,moveSelection,cancelMove,selectAI,deleteAI } from "./segment-interaction.mjs";
 import { navigate } from "./session.mjs";
 import { format,steps } from "./configuration.mjs";
 import { status } from "./capture-ui.mjs";
@@ -63,8 +64,18 @@ export function bindGestures() {
     }
   });
 
+  function cancel(){
+    if(captureState.busy)return;
+    if(captureState.draft.length){captureState.draft=[];captureState.draftCursor=null;window.mouherStoreDraft?.();}
+    else if(captureState.gesture?.kind==="move"){cancelMove(captureState.gesture);captureState.gesture=null;}
+    else if(captureState.gesture?.kind==="vertex"&&captureState.gesture.moved){semanticEditor.undo();captureState.gesture=null;invalidate(false);}
+    else {clearSelection();captureState.vertex=null;}
+    renderSemanticInspector();requestRender();
+  }
+  svg.addEventListener("contextmenu",e=>{e.preventDefault();cancel();});
   svg.addEventListener("pointerdown", (e) => {
     if (captureState.busy || !captureState.editBlob) return;
+    if(e.button!==0){e.preventDefault();return;}
     const p = point(e);
     e.preventDefault();
     if (captureState.mode === "pan") {
@@ -87,7 +98,8 @@ export function bindGestures() {
         10,
         true,
       );
-      semanticEditor.select(hit);
+      if(hit){captureState.gesture=beginMove(hit,p,e.shiftKey);if(captureState.gesture)svg.setPointerCapture(e.pointerId);}
+      else{clearSelection();selectAI(p);}
       captureState.vertex = null;
       renderSemanticInspector();
       requestRender();
@@ -205,6 +217,7 @@ export function bindGestures() {
       }
       if (captureState.draft.length >= 256) return;
       captureState.draft.push(p);
+      captureState.draftCursor=p;
       requestRender();
     }
   });
@@ -216,7 +229,9 @@ export function bindGestures() {
       captureState.brushCursor = p;
       if (!captureState.gesture) requestRender();
     }
+    if(captureState.draft.length){captureState.draftCursor=p;requestRender();}
     if (!captureState.gesture) return;
+    if(captureState.gesture.kind==="move"){moveSelection(captureState.gesture,p);return;}
     if (captureState.gesture.kind === "pan") {
       stage.scrollLeft = captureState.gesture.left + captureState.gesture.x - e.clientX;
       stage.scrollTop = captureState.gesture.top + captureState.gesture.y - e.clientY;
@@ -339,6 +354,7 @@ export function bindGestures() {
       }
       return;
     }
+    if(deleteAI())return;
     if (semanticEditor.selectedAnnotationId) {
       deleteAnnotation(semanticEditor.selectedAnnotationId);
     }
@@ -356,6 +372,13 @@ export function bindGestures() {
     )
       return;
     const key = e.key.toLowerCase();
+    if(document.activeElement?.isContentEditable)return;
+    if(e.ctrlKey||e.metaKey){
+      if(key==="c"){e.preventDefault();copyAnnotations();return;}
+      if(key==="v"&&!e.shiftKey){e.preventDefault();pasteAnnotations();return;}
+      if(key==="a"){e.preventDefault();selectAllAnnotations();requestRender();return;}
+      if(key==="d"){e.preventDefault();copyAnnotations();pasteAnnotations();return;}
+    }
     if ((e.ctrlKey || e.metaKey) && key === "z") {
       e.preventDefault();
       $(e.shiftKey ? "studioPolygonRedo" : "studioPolygonUndo").click();
@@ -365,10 +388,8 @@ export function bindGestures() {
     if (key === "enter" && captureState.draft.length >= 3) {
       e.preventDefault();
       closePolygon();
-    } else if (key === "escape" && captureState.draft.length) {
-      captureState.draft = [];
-      captureState.vertex = null;
-      requestRender();
+    } else if (key === "escape") {
+      e.preventDefault();cancel();
     } else if (key === "delete" || key === "backspace") {
       e.preventDefault();
       $("annotationDelete").click();
