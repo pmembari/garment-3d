@@ -278,6 +278,17 @@ def eco_accept():
                     if path.is_file():
                         record[key] = filename
                         artifact_sources[key] = path
+                if video_frame:
+                    temporal = d.get("temporal") or {}
+                    keyframe = temporal.get("keyframe") is True
+                    parent = temporal.get("parent")
+                    if parent and not keyframe:
+                        parent_row = json.loads(record_path(root, parent).read_text()) if re.fullmatch(r"middle_photo_[0-9]{3}", parent) else {}
+                        if not parent_row or parent_row.get("temporal", {}).get("stale") or parent_row.get("temporal", {}).get("revision",0) != temporal.get("parentRevision"):
+                            raise ValueError("Temporal parent changed; reprocess frame")
+                    record["temporal"] = {"keyframe": keyframe, "revision": (old or {}).get("temporal", {}).get("revision",0)+1,
+                                          "parent": None if keyframe else parent, "parentRevision": temporal.get("parentRevision"),
+                                          "confidence": temporal.get("confidence"), "stale": False}
                 record["workflowState"] = record["state"]
                 pose = d.get("estimatedPose")
                 if (
@@ -388,6 +399,11 @@ def eco_accept():
                 shutil.rmtree(folder)
                 (root / "manifest.json").unlink(missing_ok=True)
             write_record(root, record)
+            if record.get("temporal", {}).get("keyframe"):
+                from backend.capture.temporal import downstream
+                for later in downstream(dataset_records(root), step):
+                    later.setdefault("temporal", {})["stale"] = True
+                    write_record(root, later)
         return jsonify(record=record, path=str(root))
     except Exception as e:
         return jsonify(error=str(e)), 400

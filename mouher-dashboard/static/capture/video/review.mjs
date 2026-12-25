@@ -6,6 +6,7 @@ import { resetLightState } from "../lighting.mjs";
 import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
+import { trackFromPrevious } from "./temporal.mjs";
 import { bindEditor, openEditor } from "./editor.mjs";
 import { recordingBitrate, videoCameraError } from "./resolution.mjs";
 import { recordingIndicator } from "./recording-indicator.mjs";
@@ -73,7 +74,7 @@ async function ingest(blob,name, project=null) {
 async function loadFrame() {
   const s=steps[captureState.index];
   if(captureState.busy || s.kind!=="photo")return;
-  if(captureState.editBlob && !confirm("Discard unsaved edits and load the original raw frame?"))return;
+  if(captureState.dirty && !confirm("Discard unsaved edits and load the original raw frame?"))return;
   captureState.busy=true;buttons();
   try {
     if(captureState.pending?.attempt)await eco("discard",{session:captureState.session,attempt:captureState.pending.attempt});
@@ -85,7 +86,8 @@ async function loadFrame() {
 }
 
 async function prepareFrame(s) {
-    clearPreview();
+    clearPreview(!!captureState.editBlob);
+    captureState.temporal=null;
     captureState.box=null;
     const response=await post("frame",{session:captureState.session,step:s.id});
     const blob=await response.blob();
@@ -95,6 +97,8 @@ async function prepareFrame(s) {
     try{captureState.capturedScene=await window.MouherScene.photo(blob);}catch(_){}
     drawPolygons();
     await runMobile();
+    await $("studioPhoto").decode();
+    await trackFromPrevious(s.id);
 }
 
 async function resample() {
@@ -137,6 +141,7 @@ export function bindVideoReview() {
   if(format!=="video")return;
   $("videoControls").hidden=false;
   bindBatch(prepareFrame);
+  window.mouherPropagateForward = index => processBatch(prepareFrame,index);
   bindEditor(async (blob,name,project)=>ingest(blob,name,project));
   const receive = (blob,name) => openEditor(blob,name);
   $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};

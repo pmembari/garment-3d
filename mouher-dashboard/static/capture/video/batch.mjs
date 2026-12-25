@@ -2,6 +2,7 @@ import { $, steps } from "../configuration.mjs";
 import { captureState, semanticEditor } from "../state.mjs";
 import { buttons, clearPreview, eco, render, status } from "../capture-ui.mjs";
 import { close } from "../camera-lifecycle.mjs";
+import { invalidateFrameCache } from "../review.mjs";
 import { analyzeEdit } from "../quality.mjs";
 
 let stopRequested = false;
@@ -39,9 +40,9 @@ export function bindBatch(prepareFrame) {
   };
 }
 
-export async function processBatch(prepareFrame) {
+export async function processBatch(prepareFrame, start=0) {
   if (captureState.busy || captureState.rec?.state === "recording" || !captureState.db) return;
-  const frames = steps.filter(s => s.kind === "photo");
+  const frames = steps.slice(start).filter(s => s.kind === "photo");
   if (!frames.length) return;
   if (captureState.editBlob && captureState.dirty && !confirm("Discard unsaved edits before batch processing?")) return;
   const mode = $("videoApproval").value;
@@ -56,7 +57,9 @@ export async function processBatch(prepareFrame) {
     clearPreview();
     for (const s of frames) {
       if (stopRequested) break;
-      if (captureState.records.has(s.id)) continue;
+      const existing=captureState.records.get(s.id);
+      if(start>0 && existing?.temporal?.keyframe) break;
+      if(existing && !existing.temporal?.stale) continue;
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
       $("studioStep").value = String(captureState.index);
@@ -66,13 +69,15 @@ export async function processBatch(prepareFrame) {
         await analyzeEdit({autoAccept:false});
         const p = captureState.pending;
         if (!p?.attempt) throw Error("No usable analysis artifacts; review raw frame");
-        const auto = mode !== "manual" && p.passed && !p.warnings.length;
+        const auto = mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
         const result = await eco("accept", {
           session:captureState.session, step:s.id, attempt:p.attempt,
           manualApproved:false, autoApproved:auto, deferReview:!auto,
+          temporal:captureState.temporal,
           annotationState:semanticEditor.export(), annotationRevision:captureState.annotationRevision
         });
         captureState.records.set(s.id,result.record);
+        invalidateFrameCache();
         captureState.pending = null;
       } catch (e) {
         failures.set(s.id, e.message);
@@ -80,7 +85,6 @@ export async function processBatch(prepareFrame) {
           await eco("discard", {session:captureState.session, attempt:captureState.pending.attempt}).catch(()=>{});
         }
       }
-      clearPreview();
       updateBatchControls();
       await new Promise(resolve => setTimeout(resolve,0));
     }

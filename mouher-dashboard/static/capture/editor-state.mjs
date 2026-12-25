@@ -15,7 +15,7 @@ export function currentBrushSize() {
   );
 }
 
-export function resetEditor() {
+export function resetEditor(preserve = false) {
   captureState.mobileResult = null;
   captureState.autoMobileResult = null;
   captureState.mobileSelected = [];
@@ -41,6 +41,7 @@ export function resetEditor() {
   captureState.qaGeneration++;
   semanticEditor.importState({ version: 2 });
   baseChanged();
+  if (preserve) return;
   captureState.view = "overlay";
   setView("overlay");
   setTool("select");

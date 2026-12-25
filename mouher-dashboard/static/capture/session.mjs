@@ -2,10 +2,10 @@ import { close } from "./camera-lifecycle.mjs";
 import { buttons, clearPreview, eco, render, status } from "./capture-ui.mjs";
 import { $, configKey, detail, format, method, simple, steps } from "./configuration.mjs";
 import { initializeSemanticInspector } from "./inspector-actions.mjs";
-import { reviewSaved } from "./review.mjs";
+import { reviewSaved, invalidateFrameCache } from "./review.mjs";
 import { captureState, semanticEditor } from "./state.mjs";
 
-export async function save(state, automatic = false, optional = false) {
+export async function save(state, automatic = false, optional = false, corrected = false) {
   const deferred = optional && format === "video" && !automatic;
   const s = steps[captureState.index];
   if (
@@ -40,6 +40,7 @@ export async function save(state, automatic = false, optional = false) {
       attempt: captureState.pending?.attempt,
       manualApproved: !automatic && !deferred,
       deferReview: deferred,
+      temporal: corrected ? {keyframe:true} : captureState.temporal,
       autoApproved: automatic,
       warningsApproved: !deferred && !!captureState.pending?.warnings?.length,
       targetAngle: s.angle ?? null,
@@ -54,8 +55,10 @@ export async function save(state, automatic = false, optional = false) {
     captureState.records.set(s.id, d.record);
     const refreshed = await eco("session", { session: captureState.session });
     captureState.records = new Map(refreshed.records.map((r) => [r.step, r]));
+    captureState.pending=null;
+    invalidateFrameCache();
     if (format !== "video" && simple && captureState.index < steps.length - 1) captureState.index++;
-    render();
+    render(format === "video");
     status(
       steps.every((x) => captureState.records.has(x.id))
         ? "All planned views saved. Finish dataset below."
@@ -67,6 +70,7 @@ export async function save(state, automatic = false, optional = false) {
     captureState.busy = false;
     buttons();
   }
+  if(corrected && captureState.records.get(s.id)?.temporal?.keyframe && $("videoTemporal").checked && captureState.index+1<steps.length) await window.mouherPropagateForward?.(captureState.index+1);
 }
 
 export async function navigate(i) {
@@ -79,7 +83,7 @@ export async function navigate(i) {
     $("studioStep").value = String(captureState.index);
     return;
   }
-  if ((captureState.pending || captureState.editBlob) && !confirm("Discard unsaved attempt?")) {
+  if ((captureState.pending || captureState.dirty || (format !== "video" && captureState.editBlob)) && !confirm("Discard unsaved attempt?")) {
     $("studioStep").value = String(captureState.index);
     return;
   }
@@ -94,7 +98,7 @@ export async function navigate(i) {
   close();
   captureState.box = null;
   captureState.index = i;
-  render();
+  render(format === "video");
   if (format === "video") window.dispatchEvent(new Event("mouher-video-step"));
 }
 

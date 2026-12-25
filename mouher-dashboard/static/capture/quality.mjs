@@ -65,6 +65,7 @@ export async function analyzeEdit({ autoAccept = true } = {}) {
       result.report.passed &&
       (captureState.editZoom === null || Math.abs(captureState.editZoom - 1) < 0.05),
   };
+  const corrected = captureState.dirty && format === "video";
   captureState.dirty = false;
   showQA(result.report, captureState.editZoom, captureState.pending.passed);
   showSceneRows(result.report.sceneObjects);
@@ -88,7 +89,7 @@ export async function analyzeEdit({ autoAccept = true } = {}) {
     const acceptWhenIdle = () => {
       if (captureState.pending?.attempt !== attempt) return;
       if (captureState.busy) { setTimeout(acceptWhenIdle, 100); return; }
-      save("accepted", $("videoApproval").value !== "manual" && captureState.pending.passed && !captureState.pending.warnings.length, true);
+      save("accepted", !corrected && $("videoApproval").value !== "manual" && captureState.pending.passed && !captureState.pending.warnings.length, true, corrected);
     };
     setTimeout(acceptWhenIdle, 0);
   }

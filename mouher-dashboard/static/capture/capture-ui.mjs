@@ -48,7 +48,7 @@ export function drawGuide(s) {
   $("studioTip").textContent = g.instruction;
 }
 
-export function render() {
+export function render(preserve = false) {
   const s = steps[captureState.index],
     done = steps.filter((x) => captureState.records.has(x.id)).length,
     required = steps.filter((x) => format === "video" ? x.kind === "photo" : !x.optional),
@@ -84,7 +84,8 @@ export function render() {
   $("studioStep").value = String(captureState.index);
   $("studioConfirm").checked = false;
   drawGuide(s);
-  clearPreview();
+  if (!preserve) clearPreview();
+  else {captureState.pending=null;captureState.reviewGeneration++;}
   const old = captureState.records.get(s.id);
   $("studioSaved").textContent = old ? "Saved: " + old.state : "Not captured";
   $("studioCameraArea").hidden = false;
@@ -181,15 +182,16 @@ export function buttons() {
   $("studioDiscard").disabled = locked || (!captureState.pending && !captureState.editBlob);
 }
 
-export function clearPreview() {
+export function clearPreview(preserve = false) {
   captureState.capturedScene = [];
-  resetEditor();
+  resetEditor(preserve);
   captureState.reviewGeneration++;
   showQA(null);
   $("studioConfirm").checked = false;
-  displayMask(null);
+  if (!preserve) displayMask(null);
   $("studioQA").textContent = "";
   captureState.pending = null;
+  if (preserve) return;
   if (captureState.previewUrl) URL.revokeObjectURL(captureState.previewUrl);
   captureState.previewUrl = null;
   for (const id of ["studioPhoto", "studioClip"]) {

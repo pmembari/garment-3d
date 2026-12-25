@@ -264,6 +264,8 @@ def extract_session(root, data):
         raise ValueError("Invalid frame filter")
     video_session = (root / "video/manifest.json").is_file()
     def eligible(row):
+        if row.get("temporal", {}).get("stale"):
+            return False
         if video_session and frame_filter in ("processed", "passed"):
             return (row.get("state") in ("accepted", "review_pending") and
                     (frame_filter == "processed" or row.get("quality", {}).get("passed") is True))
@@ -379,6 +381,7 @@ def extract_session(root, data):
                         "step": step,
                         "frameId": frame_id,
                         "reviewState": row.get("state"),
+                        "temporal": row.get("temporal"),
                         "manualApproved": row.get("manualApproved") is True,
                         "autoApproved": row.get("autoApproved") is True,
                         "quality": row.get("quality", {}),

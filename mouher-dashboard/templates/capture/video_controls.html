@@ -10,6 +10,8 @@
   <label>Or import a video <input id="videoFile" type="file" accept="video/*"></label>
   <button id="videoImport" type="button" disabled>Open video</button>
   {% include "capture/video_editor.html" %}
+  <label><input id="videoTemporal" type="checkbox" checked> Temporal class tracking and forward re-evaluation</label>
+  <label>Edge tolerance (pixels) <input id="videoEdge" type="number" min="0" max="30" value="8"></label>
   <label>Frame approval <select id="videoApproval"><option value="manual">Manual review</option><option value="automatic">Automatic (clean QA only)</option><option value="hybrid" selected>Hybrid (review warnings)</option></select></label>
   <label><input id="videoAutoBatch" type="checkbox" checked> Automatically process frames after extraction</label>
   <div class="actions"><button id="videoBatchStart" type="button" disabled>Process / resume remaining frames</button><button id="videoBatchStop" type="button" disabled>Stop processing</button></div>

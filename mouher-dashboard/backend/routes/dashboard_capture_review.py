@@ -84,6 +84,44 @@ def eco_review():
         return jsonify(error=str(e)), 400
 
 
+@app.post("/api/capture/eco/temporal")
+def eco_temporal():
+    import cv2
+    import numpy as np
+    from backend.capture.temporal import propagate
+    d = request.get_json() or {}
+    try:
+        root = context.eco_path(d.get("session"))
+        step, parent = d.get("step"), d.get("parent")
+        with capture_qa_lock:
+            manifest = json.loads((root / "video/manifest.json").read_text())
+            ids = [r["step"] for r in manifest["frames"]]
+            if step not in ids or parent not in ids or abs(ids.index(step)-ids.index(parent)) != 1:
+                raise ValueError("Temporal propagation requires adjacent sampled frames")
+            row = json.loads(record_path(root, parent).read_text())
+            if row.get("temporal", {}).get("stale"):
+                raise ValueError("Parent mask is stale")
+            previous = cv2.imread(str(root / row["file"]))
+            current = cv2.imread(str(root / "video/frames" / (step+".jpg")))
+            labels = cv2.imread(str(root / row["semanticMask"]), cv2.IMREAD_GRAYSCALE)
+            fresh = cv2.imdecode(np.frombuffer(base64.b64decode(d["fresh"], validate=True),np.uint8),cv2.IMREAD_GRAYSCALE)
+            if any(a is None for a in (previous,current,labels,fresh)):
+                raise ValueError("Missing temporal image or mask")
+            edge = int(d.get("edge",8))
+            if not 0 <= edge <= 30:
+                raise ValueError("Edge tolerance must be 0–30 pixels")
+            state = json.loads((root / row["classes"]).read_text())
+            result, confidence = propagate(previous,current,labels,fresh,edge)
+            ok, png = cv2.imencode(".png",result)
+            if not ok:
+                raise ValueError("Cannot encode propagated mask")
+            return jsonify(mask=base64.b64encode(png.tobytes()).decode("ascii"),
+                           classes=state["classes"], confidence=confidence,
+                           parent=parent, parentRevision=row.get("temporal",{}).get("revision",0))
+    except Exception as e:
+        return jsonify(error=str(e)),400
+
+
 @app.post("/api/capture/eco/extract")
 def eco_extract():
     d = request.get_json() or {}

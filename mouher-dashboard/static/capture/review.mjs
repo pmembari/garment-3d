@@ -1,6 +1,6 @@
 import { from64 } from "./api.mjs";
 import { displayMask, eco, render, showPreview, status } from "./capture-ui.mjs";
-import { $, steps } from "./configuration.mjs";
+import { $, format, steps } from "./configuration.mjs";
 import { restoreSavedFrame } from "./restore-frame.mjs";
 import { captureState } from "./state.mjs";
 
@@ -131,10 +131,21 @@ export function showQA(q, zoom = null, passed = null, saved = false) {
   }
 }
 
+const cache=new Map();
+function readFrame(session,step){
+  const key=session+":"+step;
+  if(!cache.has(key)){
+    const task=eco("review",{session,step}).catch(e=>{cache.delete(key);throw e;});
+    cache.set(key,task);
+    while(cache.size>5)cache.delete(cache.keys().next().value);
+  }
+  return cache.get(key);
+}
+export function invalidateFrameCache(){cache.clear();}
 export async function reviewSaved(step) {
   const gen = ++captureState.reviewGeneration;
   try {
-    const d = await eco("review", { session: captureState.session, step });
+    const d = format==="video" ? await readFrame(captureState.session,step) : await eco("review", { session: captureState.session, step });
     if (
       gen !== captureState.reviewGeneration ||
       steps[captureState.index].id !== step ||
@@ -143,7 +154,14 @@ export async function reviewSaved(step) {
       captureState.busy
     )
       return;
-    showPreview(from64(d.image, "image/jpeg"));
+    const blob=from64(d.image,"image/jpeg");
+    if(format==="video"){
+      const image=new Image(),url=URL.createObjectURL(blob);image.src=url;
+      try{await image.decode();}finally{URL.revokeObjectURL(url);}
+      if(gen!==captureState.reviewGeneration)return;
+    }
+    showPreview(blob);
+    await $("studioPhoto").decode();
     displayMask(from64(d.mask));
     captureState.capturedScene = Array.isArray(d.record?.quality?.sceneObjects)
       ? d.record.quality.sceneObjects
@@ -196,6 +214,9 @@ export async function reviewSaved(step) {
       $("studioQualityList").append(b);
     }
     $("studioQA").textContent = JSON.stringify(d.record.quality, null, 2);
+    if(format==="video") for(const i of [captureState.index-1,captureState.index+1]){
+      const s=steps[i];if(s && captureState.records.has(s.id))readFrame(captureState.session,s.id).catch(()=>{});
+    }
   } catch (e) {
     if (gen === captureState.reviewGeneration && steps[captureState.index].id === step)
       status("Saved photo review: " + e.message);

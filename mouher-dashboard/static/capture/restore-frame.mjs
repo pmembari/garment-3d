@@ -1,7 +1,7 @@
 import { from64 } from "./api.mjs";
 import { decodeLabelMask } from "./automatic-base.mjs";
 import { buttons, status } from "./capture-ui.mjs";
-import { $ } from "./configuration.mjs";
+import { $, format } from "./configuration.mjs";
 import { setTool, setView } from "./editor-controls.mjs";
 import { baseChanged } from "./editor-state.mjs";
 import { renderSemanticInspector } from "./inspector.mjs";
@@ -15,7 +15,9 @@ import { captureState, semanticEditor } from "./state.mjs";
 export async function restoreSavedFrame(d) {
   if (!d || !d.annotationState) return false;
   try {
+    const active=semanticEditor.activeClassId;
     semanticEditor.importState(d.annotationState);
+    if(format==="video" && semanticEditor.getClass(active))semanticEditor.setActiveClass(active);
   } catch (e) {
     status("Saved annotations could not be restored: " + e.message);
     return false;
@@ -66,8 +68,8 @@ export async function restoreSavedFrame(d) {
   baseChanged();
   $("studioPolygonEditor").hidden = false;
   $("annotationShell").hidden = false;
-  setTool("select");
-  setView("overlay");
+  if(format!=="video"){setTool("select");setView("overlay");}
+  captureState.temporal=d.record?.temporal || null;
   renderMobileClasses();
   renderRegionButtons();
   renderSemanticInspector();
