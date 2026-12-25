@@ -4,7 +4,7 @@ import { getBaseLabels } from "../renderer.mjs";
 import { decodeLabelMask } from "../automatic-base.mjs";
 import { baseChanged } from "../editor-state.mjs";
 
-export async function fuseYolo(step){
+export async function fuseYolo(step,{preserveRegistry=false}={}){
   if(!$("videoYolo").checked)return;
   const r=await fetch("/api/capture/video/yolo",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({session:captureState.session,step,size:$("videoYoloSize").value,confidence:Number($("videoYoloConfidence").value),device:$("videoYoloDevice").value})});
   const data=await r.json();if(!r.ok)throw Error(data.error);
@@ -12,7 +12,7 @@ export async function fuseYolo(step){
   const w=im.naturalWidth,h=im.naturalHeight,labels=getBaseLabels(w,h).slice();
   const prior=captureState.records.get(captureState.sourceOrder?.[captureState.sourceOrder.indexOf(step)-1]);
   // Use previous class registry before allocating new IDs.
-  if(prior?.classes){
+  if(prior?.classes&&!preserveRegistry){
     const rr=await fetch("/api/capture/eco/review",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({session:captureState.session,step:prior.step})});
     if(rr.ok){const d=await rr.json();if(d.annotationState)semanticEditor.importState({version:2,classes:d.annotationState.classes,annotations:[],objects:[]});}
   }

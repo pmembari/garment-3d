@@ -33,6 +33,7 @@ export function restoreDraft(step){
   }catch{return false;}
 }
 export function bindDrafts(){
+  window.mouherHasDraft=step=>{try{return localStorage.getItem(key(step))!==null;}catch{return true;}};
   window.mouherStoreDraft=storeDraft;window.mouherClearDraft=clearDraft;window.mouherRestoreDraft=restoreDraft;
   window.addEventListener("pagehide",storeDraft);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)storeDraft();});

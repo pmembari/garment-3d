@@ -16,6 +16,7 @@ import { learnFromKeyframes } from "./fewshot.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
 import { trackFromPrevious } from "./temporal.mjs";
+import { mergeManualAnnotations } from "./manual-preservation.mjs";
 import { bindDrafts } from "./drafts.mjs";
 import { bindUnified } from "./unified.mjs";
 import { bindEditor, openEditor } from "./editor.mjs";
@@ -102,6 +103,9 @@ async function loadFrame() {
 }
 
 async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial"}={}) {
+    const existing=captureState.records.get(s.id);
+    const savedManual=!rawOnly&&pipeline==="initial"&&existing?.temporal?.keyframe?await eco("review",{session:captureState.session,step:s.id}):null;
+    if(savedManual&&!savedManual.annotationState)throw Error("Saved manual annotations unavailable; previous record preserved");
     clearPreview(!!captureState.editBlob);
     captureState.temporal=null;
     captureState.box=null;
@@ -137,9 +141,18 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
         await ensureAutomaticBase();
       }
       await checkpoint();
-      await fuseYolo(s.id);
+      await fuseYolo(s.id,{preserveRegistry:!!savedManual});
       if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
         throw Error("Initial segmentation produced an empty mask"+(mobileError?": "+mobileError:" — adjust subject ROI or enable YOLO"));
+      if(savedManual){
+        const w=im.naturalWidth,h=im.naturalHeight;
+        const merged=mergeManualAnnotations(savedManual.annotationState,semanticEditor.export(),getBaseLabels(w,h));
+        semanticEditor.importState(merged.state);
+        captureState.reopenedBaseLabels={width:w,height:h,labels:merged.labels};
+        captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.manualBase=false;captureState.selectedRegions=null;baseChanged();
+        captureState.temporal={keyframe:true};
+        drawPolygons();
+      }
     }
     await checkpoint();
     if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))

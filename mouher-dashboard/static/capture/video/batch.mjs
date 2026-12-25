@@ -90,7 +90,8 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       if (stopRequested) break;
       const existing=captureState.records.get(s.id);
       if(start>0 && existing?.temporal?.keyframe) break;
-      if(existing?.temporal?.keyframe || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();continue;}
+      if((existing?.temporal?.keyframe && (pipeline!=="initial"||!force)) || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();continue;}
+      if(window.mouherHasDraft?.(s.id)){failures.set(s.id,"Unsaved draft exists — open and save it before reprocessing");continue;}
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
       $("studioStep").value = String(captureState.index);
@@ -102,7 +103,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
         const p = captureState.pending;
         if(stopRequested){if(p?.attempt)await eco("discard",{session:captureState.session,attempt:p.attempt});captureState.pending=null;break;}
         if (!p?.attempt) throw Error("No usable analysis artifacts; review raw frame");
-        const auto = pipeline !== "interpolate" && mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
+        const auto = !existing?.temporal?.keyframe && pipeline !== "interpolate" && mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
         const result = await eco("accept", {
           session:captureState.session, step:s.id, attempt:p.attempt,
           manualApproved:false, autoApproved:auto, deferReview:!auto,
