@@ -27,7 +27,7 @@ export function updateBatchControls() {
   progress.value = saved.length + frames.filter(s => !captureState.records.has(s.id) && failures.has(s.id)).length;
   $("videoBatchStatus").textContent = progress.value + " / " + frames.length + " processed · " + approved + " approved · " + (saved.length-approved) + " to review · " + failures.size + " failed";
   const diagnostic=$("videoTimelineDiagnostics");
-  if(diagnostic){diagnostic.replaceChildren();for(const s of frames){const record=captureState.records.get(s.id);if(!failures.has(s.id)&&!record?.temporal?.keyframe&&record?.temporal?.changedPixels==null)continue;const line=document.createElement("div");line.textContent=s.title+" — "+(failures.get(s.id)||(record.temporal.keyframe?"Manual reference":record.temporal.changedPixels+" changed pixels; "+(record.temporal.correctionPixels||0)+" correction pixels; "+(record.temporal.references||[]).length+" references"));diagnostic.append(line);}}
+  if(diagnostic){diagnostic.replaceChildren();for(const s of frames){const record=captureState.records.get(s.id);if(!failures.has(s.id)&&!record?.temporal?.keyframe&&record?.temporal?.changedPixels==null)continue;const line=document.createElement("div");line.textContent=s.title+" — "+(failures.get(s.id)||(record.temporal.keyframe?"Manual reference":record.temporal.changedPixels+" changed pixels; "+(record.temporal.correctionPixels||0)+" correction pixels; "+(record.temporal.references||[]).length+" references"+(record.temporal.uncertainty!=null?"; "+Math.round(record.temporal.uncertainty*100)+"% uncertain; "+record.temporal.references.map(r=>r.step).join(" ↔ "):"")));diagnostic.append(line);}}
   const list = $("videoBatchResults");
   list.replaceChildren();
   for (const s of frames) {
@@ -63,6 +63,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     if($("videoLearning").value==="zero"){status("Choose One-shot, Few-shot or Hybrid for adaptation.");return;}
     if(![...captureState.records.values()].some(r=>r.temporal?.keyframe)){status("No corrected keyframes found. Save & Apply a manual correction first.");return;}
   }
+  if(pipeline==="interpolate" && frames.some(s=>!captureState.records.has(s.id))){status("Run initial segmentation on missing frames before interpolation.");return;}
   const mode = $("videoApproval").value;
   captureState.learningReference=steps[captureState.index]?.id;
   stopRequested = false;
@@ -94,7 +95,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
         const p = captureState.pending;
         if(stopRequested){if(p?.attempt)await eco("discard",{session:captureState.session,attempt:p.attempt});captureState.pending=null;break;}
         if (!p?.attempt) throw Error("No usable analysis artifacts; review raw frame");
-        const auto = mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
+        const auto = pipeline !== "interpolate" && mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
         const result = await eco("accept", {
           session:captureState.session, step:s.id, attempt:p.attempt,
           manualApproved:false, autoApproved:auto, deferReview:!auto,

@@ -9,6 +9,7 @@ function sync(){
 export function bindTimeline({run,save}){
   const paint=()=>{sync();for(const b of $("annotationFilmstrip").querySelectorAll("[data-frame-id]")){
     const on=selected.has(b.dataset.frameId);b.style.outline=on?"2px solid #a78bfa":"";b.setAttribute("aria-pressed",String(on));
+    const record=captureState.records.get(b.dataset.frameId);b.style.boxShadow=record?.temporal?.keyframe?"inset 0 -4px #eab308":record?.temporal?.learningMode==="interpolate"&&!record.temporal.stale?"inset 0 -4px #22c55e":"";
   }$("videoSelectionStatus").textContent=selected.size+" selected";};
   window.mouherPaintSelection=paint;
   window.mouherSelectFrame=(e,i)=>{
@@ -25,6 +26,19 @@ export function bindTimeline({run,save}){
   $("videoSelectNone").onclick=()=>{selected.clear();anchor=null;paint();};
   function start(force,pipeline){sync();if(!selected.size){status("Select frames first");return;}run([...selected],force,pipeline);}
   $("videoRunSelected").onclick=()=>start(false,"initial");$("videoRedoSelected").onclick=()=>start(true,"adaptive");$("videoResetSelected").onclick=()=>start(true,"initial");
+  function interpolate(selectedOnly){
+    sync();
+    const order=captureState.sourceOrder||steps.map(s=>s.id);
+    const active=new Set(steps.map(s=>s.id));
+    const keys=order.filter(id=>active.has(id)&&captureState.records.get(id)?.temporal?.keyframe&&!captureState.records.get(id)?.temporal?.stale);
+    if(keys.length<2){status("Save at least two manual keyframes first.");return;}
+    if(selectedOnly&&!selected.size){status("Select a target range first.");return;}
+    const ids=order.slice(order.indexOf(keys[0])+1,order.indexOf(keys[keys.length-1])).filter(id=>active.has(id)&&!keys.includes(id)&&(!selectedOnly||selected.has(id)));
+    if(!ids.length){status("No target frames between keyframes.");return;}
+    if(confirm("Interpolate "+ids.length+" frames between "+keys.length+" manual keyframes? References remain unchanged."))run(ids,true,"interpolate");
+  }
+  $("videoInterpolateAll").onclick=()=>interpolate(false);
+  $("videoInterpolateSelected").onclick=()=>interpolate(true);
   async function mutate(payload){
     if(captureState.busy||!captureState.videoManifest?.frames.length)return;
     if(captureState.dirty&&!confirm("Discard unsaved edits before modifying timeline?"))return;

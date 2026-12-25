@@ -113,7 +113,7 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
     await checkpoint();
     drawPolygons();
     const im=$("studioPhoto");
-    if(pipeline==="adaptive"){
+    if(pipeline==="adaptive"||pipeline==="interpolate"){
       const saved=await eco("review",{session:captureState.session,step:s.id});
       if(!saved.semanticMask||!saved.annotationState)throw Error("Run initial segmentation first: no saved semantic mask");
       semanticEditor.importState({version:2,classes:saved.annotationState.classes,annotations:[],objects:[]});
@@ -123,7 +123,7 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
       baseChanged();
       await checkpoint();
       // Apply corrected-reference matching first; unrelated previous-frame flow must not block it.
-      await learnFromKeyframes(s.id);
+      await learnFromKeyframes(s.id,pipeline==="interpolate"?"interpolate":null);
     }else{
       let mobileError=null;
       try{await runMobile();}catch(e){mobileError=e.message;}

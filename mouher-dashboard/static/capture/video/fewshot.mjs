@@ -6,8 +6,8 @@ import { decodeLabelMask } from "../automatic-base.mjs";
 import { baseChanged } from "../editor-state.mjs";
 import { status } from "../capture-ui.mjs";
 
-export async function learnFromKeyframes(step){
-  const mode=$("videoLearning").value;
+export async function learnFromKeyframes(step,override=null){
+  const mode=override||$("videoLearning").value;
   if(mode==="zero")return;
   const im=$("studioPhoto");await im.decode();
   const w=im.naturalWidth,h=im.naturalHeight;
@@ -25,6 +25,6 @@ export async function learnFromKeyframes(step){
   semanticEditor.importState({version:2,classes:d.classes,annotations:[],objects:[]});
   captureState.reopenedBaseLabels=await decodeLabelMask(d.mask);
   captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.manualBase=false;baseChanged();
-  captureState.temporal={...captureState.temporal,references:d.references,learningMode:mode,featureCoverage:d.coverage,changedPixels:d.changedPixels,correctionPixels:d.correctionPixels};
+  captureState.temporal={...captureState.temporal,references:d.references,learningMode:mode,featureCoverage:d.coverage,changedPixels:d.changedPixels,correctionPixels:d.correctionPixels,uncertainty:d.uncertainty,interpolationFraction:d.fraction};
   status("Guided segmentation: "+d.references.length+" references · "+d.changedPixels+" changed pixels · "+d.correctionPixels+" tracked correction pixels"+(d.warnings?.length?" · "+d.warnings.join("; "):""));
 }
