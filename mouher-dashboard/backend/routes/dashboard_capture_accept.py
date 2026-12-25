@@ -280,7 +280,14 @@ def eco_accept():
                         artifact_sources[key] = path
                 if video_frame:
                     temporal = d.get("temporal") or {}
-                    keyframe = temporal.get("keyframe") is True
+                    keyframe = temporal.get("keyframe") is True or (old or {}).get("temporal", {}).get("keyframe") is True
+                    for reference in temporal.get("references", []):
+                        ref_step = reference.get("step", "")
+                        if not re.fullmatch(r"middle_photo_[0-9]{3}", ref_step):
+                            raise ValueError("Invalid learning reference")
+                        ref_row = json.loads(record_path(root, ref_step).read_text())
+                        if ref_row.get("temporal", {}).get("revision") != reference.get("revision"):
+                            raise ValueError("Learning reference changed; reprocess frame")
                     parent = temporal.get("parent")
                     if parent and not keyframe:
                         parent_row = json.loads(record_path(root, parent).read_text()) if re.fullmatch(r"middle_photo_[0-9]{3}", parent) else {}
@@ -288,7 +295,9 @@ def eco_accept():
                             raise ValueError("Temporal parent changed; reprocess frame")
                     record["temporal"] = {"keyframe": keyframe, "revision": (old or {}).get("temporal", {}).get("revision",0)+1,
                                           "parent": None if keyframe else parent, "parentRevision": temporal.get("parentRevision"),
-                                          "confidence": temporal.get("confidence"), "stale": False}
+                                          "confidence": temporal.get("confidence"), "stale": False,
+                                          "references": temporal.get("references", []), "learningMode": temporal.get("learningMode"),
+                                          "featureCoverage": temporal.get("featureCoverage")}
                 record["workflowState"] = record["state"]
                 pose = d.get("estimatedPose")
                 if (
@@ -404,6 +413,10 @@ def eco_accept():
                 for later in downstream(dataset_records(root), step, [f["step"] for f in sorted(json.loads((root / "video/manifest.json").read_text())["frames"], key=lambda f:f["sourceIndex"])]):
                     later.setdefault("temporal", {})["stale"] = True
                     write_record(root, later)
+                for dependent in dataset_records(root):
+                    if dependent["step"] != step and not dependent.get("temporal", {}).get("keyframe") and any(r.get("step") == step for r in dependent.get("temporal", {}).get("references", [])):
+                        dependent["temporal"]["stale"] = True
+                        write_record(root, dependent)
         return jsonify(record=record, path=str(root))
     except Exception as e:
         return jsonify(error=str(e)), 400

@@ -46,8 +46,9 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
   const order=captureState.sourceOrder||steps.map(s=>s.id);
   const frames = steps.slice(start).filter(s => s.kind === "photo" && (!selected||selected.includes(s.id))).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   if (!frames.length) return;
-  if (captureState.editBlob && captureState.dirty && !confirm("Discard unsaved edits before batch processing?")) return;
+  if (captureState.editBlob && captureState.dirty) {status("Save guided annotations before reprocessing.");return;}
   const mode = $("videoApproval").value;
+  captureState.learningReference=steps[captureState.index]?.id;
   stopRequested = false;
   captureState.videoBatchRunning = true;
   $("videoTimelineStop").disabled=false;

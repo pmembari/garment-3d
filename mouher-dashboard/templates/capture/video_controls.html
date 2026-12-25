@@ -16,6 +16,10 @@
   <label>YOLO model <select id="videoYoloSize"><option value="n">Nano</option><option value="s" selected>Small</option><option value="m">Medium</option></select></label>
   <label>YOLO confidence <input id="videoYoloConfidence" type="number" min="0.05" max="0.95" step="0.05" value="0.35"></label>
   <label>YOLO device <select id="videoYoloDevice"><option value="auto">Auto</option><option value="cpu">CPU</option><option value="0">GPU 0</option></select></label>
+  <label>Adaptive segmentation <select id="videoLearning"><option value="zero">Pretrained only (zero user examples)</option><option value="one">One-shot (current corrected frame)</option><option value="few">Few-shot (nearest corrected keyframes)</option><option value="hybrid" selected>Hybrid (few-shot + temporal)</option></select></label>
+  <label>Maximum reference frames <input id="videoLearningSamples" type="number" min="1" max="20" value="5"></label>
+  <label>Feature similarity <input id="videoLearningSimilarity" type="number" min="0.4" max="0.99" step="0.01" value="0.8"></label>
+  <label><input id="videoDino" type="checkbox"> DINOv2 features (optional local model)</label>
   <label>Frame approval <select id="videoApproval"><option value="manual">Manual review</option><option value="automatic">Automatic (clean QA only)</option><option value="hybrid" selected>Hybrid (review warnings)</option></select></label>
   <label><input id="videoAutoBatch" type="checkbox" checked> Automatically process frames after extraction</label>
   <div class="actions"><button id="videoBatchStart" type="button" disabled>Process / resume remaining frames</button><button id="videoBatchStop" type="button" disabled>Stop processing</button></div>

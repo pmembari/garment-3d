@@ -69,6 +69,8 @@ def register(app, eco_path):
     register_manager(app, eco_path)
     from backend.routes.yolo_segmentation import register_yolo
     register_yolo(app, eco_path)
+    from backend.routes.fewshot_segmentation import register_fewshot
+    register_fewshot(app, eco_path)
 
     @app.post("/api/capture/video/upload")
     def video_upload():

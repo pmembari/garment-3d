@@ -6,6 +6,7 @@ import { resetLightState } from "../lighting.mjs";
 import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
+import { learnFromKeyframes } from "./fewshot.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
 import { trackFromPrevious } from "./temporal.mjs";
@@ -104,7 +105,8 @@ async function prepareFrame(s) {
     await runMobile();
     await $("studioPhoto").decode();
     await fuseYolo(s.id);
-    await trackFromPrevious(s.id);
+    if($("videoLearning").value==="hybrid")await trackFromPrevious(s.id);
+    await learnFromKeyframes(s.id);
 }
 
 async function resample() {
