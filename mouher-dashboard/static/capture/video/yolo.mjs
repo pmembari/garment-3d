@@ -22,8 +22,8 @@ export async function fuseYolo(step){
     const m=await decodeLabelMask(o.mask);
     if(m.width!==w||m.height!==h)throw Error("YOLO mask dimensions differ");
     const name=o.name.toLowerCase();
-    let cls=semanticEditor.classes.find(c=>c.name.toLowerCase()===name);
-    if(!cls){semanticEditor.addClass(o.name,"#64748b","context");cls=semanticEditor.classes.find(c=>c.name.toLowerCase()===name);}
+    let cls=semanticEditor.export().classes.find(c=>c.name.toLowerCase()===name);
+    if(!cls){semanticEditor.addClass(o.name,"#64748b","context");cls=semanticEditor.export().classes.find(c=>c.name.toLowerCase()===name);}
     if(!cls)continue;
     for(let i=0;i<labels.length;i++)if(m.labels[i]){
       if(name==="person")people[i]=1;else contexts[i]=cls.id;

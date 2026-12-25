@@ -31,7 +31,7 @@ export function updateBatchControls() {
   for (const s of frames) {
     const record = captureState.records.get(s.id);
     const item = document.createElement("li");
-    item.textContent = s.title + " — " + (record?.state === "accepted" ? "Approved" : record ? "Needs review" : failures.get(s.id) || "Not processed");
+    item.textContent = s.title + " — " + (failures.get(s.id) || (record?.temporal?.keyframe ? "Manual keyframe" : record?.temporal?.stale ? "Stale" : record?.state === "accepted" ? "Approved" : record ? "Needs review" : "Not processed"));
     list.append(item);
   }
 }
@@ -39,7 +39,7 @@ export function updateBatchControls() {
 export function bindBatch(prepareFrame) {
   $("videoBatchStart").onclick = () => {
     const job=resumeJob?.session===captureState.session?resumeJob:null;
-    return job?processBatch(prepareFrame,0,job.ids,job.force):processBatch(prepareFrame);
+    return job?processBatch(prepareFrame,0,job.ids,job.force,job.pipeline):processBatch(prepareFrame);
   };
   $("videoTimelineStop").onclick = () => $("videoBatchStop").click();
   $("videoBatchStop").onclick = () => {
@@ -51,12 +51,16 @@ export function bindBatch(prepareFrame) {
   };
 }
 
-export async function processBatch(prepareFrame, start=0, selected=null, force=false) {
+export async function processBatch(prepareFrame, start=0, selected=null, force=false, pipeline="initial") {
   if (captureState.busy || captureState.rec?.state === "recording" || !captureState.db) return;
   const order=captureState.sourceOrder||steps.map(s=>s.id);
   const frames = steps.slice(start).filter(s => s.kind === "photo" && (!selected||selected.includes(s.id))).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   if (!frames.length) return;
   if (captureState.editBlob && captureState.dirty) {status("Save guided annotations before reprocessing.");return;}
+  if(pipeline==="adaptive"){
+    if($("videoLearning").value==="zero"){status("Choose One-shot, Few-shot or Hybrid for adaptation.");return;}
+    if(![...captureState.records.values()].some(r=>r.temporal?.keyframe)){status("No corrected keyframes found. Save & Apply a manual correction first.");return;}
+  }
   const mode = $("videoApproval").value;
   captureState.learningReference=steps[captureState.index]?.id;
   stopRequested = false;
@@ -82,7 +86,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       $("studioStep").value = String(captureState.index);
       status("AI processing " + s.title);
       try {
-        await prepareFrame(s,{checkpoint});
+        await prepareFrame(s,{checkpoint,pipeline});
         if(stopRequested)break;
         await analyzeEdit({autoAccept:false});
         const p = captureState.pending;
@@ -111,7 +115,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     }
   } catch(e) { status(e.message); }
   finally {
-    if(stopRequested)resumeJob={session:captureState.session,ids:[...remaining],force};
+    if(stopRequested)resumeJob={session:captureState.session,ids:[...remaining],force,pipeline};
     captureState.inferenceStopping=false;
     captureState.videoBatchRunning=false;
     $("videoTimelineStop").disabled=true;
@@ -121,6 +125,6 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     render();
     updateBatchControls();
     buttons();
-    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : "Batch finished. Export processed frames; review is optional.");
+    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : failures.size ? "Batch finished with "+failures.size+" errors. See Frame processing results." : "Batch finished. Export processed frames; review is optional.");
   }
 }

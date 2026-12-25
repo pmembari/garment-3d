@@ -21,7 +21,7 @@ export async function learnFromKeyframes(step){
     similarity:Number($("videoLearningSimilarity").value),edge:Number($("videoEdge").value),deep:$("videoDino").checked
   })});
   const d=await r.json();if(!r.ok)throw Error(d.error);
-  if(!d.references.length){status("No corrected reference available; using initial segmentation.");return;}
+  if(!d.references.length)throw Error("No usable corrected keyframes found; previous mask preserved");
   semanticEditor.importState({version:2,classes:d.classes,annotations:[],objects:[]});
   captureState.reopenedBaseLabels=await decodeLabelMask(d.mask);
   captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.manualBase=false;baseChanged();

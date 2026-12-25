@@ -6,6 +6,12 @@ import { resetLightState } from "../lighting.mjs";
 import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
+import { ensureAutomaticBase } from "../automatic-base.mjs";
+import { getBaseLabels } from "../renderer.mjs";
+import { decodeLabelMask } from "../automatic-base.mjs";
+import { baseChanged } from "../editor-state.mjs";
+import { semanticEditor } from "../state.mjs";
+import { bindModelManager } from "./models.mjs";
 import { learnFromKeyframes } from "./fewshot.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
@@ -91,7 +97,7 @@ async function loadFrame() {
   finally{captureState.busy=false;buttons();}
 }
 
-async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}}={}) {
+async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial"}={}) {
     clearPreview(!!captureState.editBlob);
     captureState.temporal=null;
     captureState.box=null;
@@ -106,15 +112,34 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}}={}) {
     try{captureState.capturedScene=await window.MouherScene.photo(blob);}catch(_){}
     await checkpoint();
     drawPolygons();
-    await runMobile();
+    const im=$("studioPhoto");
+    if(pipeline==="adaptive"){
+      const saved=await eco("review",{session:captureState.session,step:s.id});
+      if(!saved.semanticMask||!saved.annotationState)throw Error("Run initial segmentation first: no saved semantic mask");
+      semanticEditor.importState({version:2,classes:saved.annotationState.classes,annotations:[],objects:[]});
+      captureState.reopenedBaseLabels=await decodeLabelMask(saved.semanticMask);
+      captureState.editBlob=await (await post("frame",{session:captureState.session,step:s.id})).blob();
+      baseChanged();
+      await checkpoint();
+      if($("videoLearning").value==="hybrid")await trackFromPrevious(s.id);
+      await checkpoint();
+      await learnFromKeyframes(s.id);
+    }else{
+      let mobileError=null;
+      try{await runMobile();}catch(e){mobileError=e.message;}
+      await checkpoint();
+      if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0)){
+        captureState.mobileResult=null;captureState.serverBaseLabels=null;baseChanged();
+        await ensureAutomaticBase();
+      }
+      await checkpoint();
+      await fuseYolo(s.id);
+      if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
+        throw Error("Initial segmentation produced an empty mask"+(mobileError?": "+mobileError:" — adjust subject ROI or enable YOLO"));
+    }
     await checkpoint();
-    await $("studioPhoto").decode();
-    await fuseYolo(s.id);
-    await checkpoint();
-    if($("videoLearning").value==="hybrid")await trackFromPrevious(s.id);
-    await checkpoint();
-    await learnFromKeyframes(s.id);
-    await checkpoint();
+    if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
+      throw Error("Adaptation produced an empty mask; previous saved mask preserved");
 }
 
 async function resample() {
@@ -157,8 +182,9 @@ export function bindVideoReview() {
   if(format!=="video")return;
   $("videoControls").hidden=false;
   bindBatch(prepareFrame);
+  bindModelManager();
   window.mouherRefreshBatch=updateBatchControls;
-  bindTimeline({run:(ids,force)=>processBatch(prepareFrame,0,ids,force),save:async payload=>{
+  bindTimeline({run:(ids,force,pipeline)=>processBatch(prepareFrame,0,ids,force,pipeline),save:async payload=>{
     const manifest=await (await post("timeline",{session:captureState.session,...payload})).json();
     applyManifest(manifest);render();
   }});

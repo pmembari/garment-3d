@@ -23,8 +23,8 @@ export function bindTimeline({run,save}){
     selected=new Set(steps.slice(a-1,b).map(s=>s.id));paint();};
   $("videoSelectAll").onclick=()=>{selected=new Set(steps.filter(s=>s.kind==="photo").map(s=>s.id));paint();};
   $("videoSelectNone").onclick=()=>{selected.clear();anchor=null;paint();};
-  function start(force){sync();if(!selected.size){status("Select frames first");return;}run([...selected],force);}
-  $("videoRunSelected").onclick=()=>start(false);$("videoRedoSelected").onclick=()=>start(true);
+  function start(force,pipeline){sync();if(!selected.size){status("Select frames first");return;}run([...selected],force,pipeline);}
+  $("videoRunSelected").onclick=()=>start(false,"initial");$("videoRedoSelected").onclick=()=>start(true,"adaptive");$("videoResetSelected").onclick=()=>start(true,"initial");
   async function mutate(payload){
     if(captureState.busy||!captureState.videoManifest?.frames.length)return;
     if(captureState.dirty&&!confirm("Discard unsaved edits before modifying timeline?"))return;
