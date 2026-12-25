@@ -281,6 +281,11 @@ def extract_session(root, data):
         if row.get("kind") == "photo"
         and eligible(row)
     ]
+    if video_session:
+        from backend.routes.frame_manager import timeline_ids
+        manifest_order = timeline_ids(json.loads((root / "video/manifest.json").read_text()))
+        rank = {step:i for i,step in enumerate(manifest_order)}
+        rows = sorted((r for r in rows if r["step"] in rank), key=lambda r:rank[r["step"]])
     if selected_steps is not None:
         wanted = set(selected_steps)
         rows = [row for row in rows if row.get("step") in wanted]

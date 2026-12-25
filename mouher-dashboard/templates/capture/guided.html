@@ -320,6 +320,7 @@
                 approve the foreground, angle, unchanged subject and 1× lens.</label>
             </div>
             <div class="annotation-footer">
+              {% if request.args.get("format") == "video" %}{% include "capture/frame_timeline.html" %}{% endif %}
               <div id="annotationFilmstrip" aria-label="Capture steps"></div>
               <p id="studioPolygonCount"></p><small id="annotationLiveStatus" role="status"></small><button
                 id="annotationRecapture">Recapture</button><button id="annotationExit">Back to capture</button><button

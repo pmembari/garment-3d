@@ -6,6 +6,8 @@ import { resetLightState } from "../lighting.mjs";
 import { drawPolygons } from "../overlay.mjs";
 import { runMobile } from "../segmentation.mjs";
 import { analyzeEdit } from "../quality.mjs";
+import { fuseYolo } from "./yolo.mjs";
+import { bindTimeline } from "./timeline.mjs";
 import { trackFromPrevious } from "./temporal.mjs";
 import { bindEditor, openEditor } from "./editor.mjs";
 import { recordingBitrate, videoCameraError } from "./resolution.mjs";
@@ -36,7 +38,10 @@ function applyManifest(manifest) {
     $("videoCustomFps").value = value;
     $("videoCustomWrap").hidden = select.value !== "custom";
   }
-  steps.splice(0,steps.length,...(manifest.frames.length ? manifest.frames.map((f,i)=>({
+  captureState.sourceOrder=manifest.frames.slice().sort((a,b)=>a.sourceIndex-b.sourceIndex).map(f=>f.step);
+  captureState.videoManifest=manifest;
+  const active=(manifest.timelineOrder||captureState.sourceOrder).map(id=>manifest.frames.find(f=>f.step===id)).filter(Boolean);
+  steps.splice(0,steps.length,...(active.length ? active.map((f,i)=>({
     id:f.step, kind:"photo", group:"static_subject", title:"Frame "+(i+1)+" · "+f.timestamp.toFixed(3)+" s",
     tip:"Review foreground classes and approve only useful frames. Geometry is not verified.", optional:true
   })) : [placeholder]));
@@ -98,6 +103,7 @@ async function prepareFrame(s) {
     drawPolygons();
     await runMobile();
     await $("studioPhoto").decode();
+    await fuseYolo(s.id);
     await trackFromPrevious(s.id);
 }
 
@@ -141,7 +147,17 @@ export function bindVideoReview() {
   if(format!=="video")return;
   $("videoControls").hidden=false;
   bindBatch(prepareFrame);
-  window.mouherPropagateForward = index => processBatch(prepareFrame,index);
+  bindTimeline({run:(ids,force)=>processBatch(prepareFrame,0,ids,force),save:async payload=>{
+    const manifest=await (await post("timeline",{session:captureState.session,...payload})).json();
+    applyManifest(manifest);render();
+  }});
+  window.mouherPropagateForward = index => {
+    const source=captureState.sourceOrder||[];
+    const current=steps[index-1]?.id;
+    const tail=source.slice(source.indexOf(current)+1);
+    const end=tail.findIndex(id=>captureState.records.get(id)?.temporal?.keyframe);
+    return processBatch(prepareFrame,0,tail.slice(0,end<0?tail.length:end),false);
+  };
   bindEditor(async (blob,name,project)=>ingest(blob,name,project));
   const receive = (blob,name) => openEditor(blob,name);
   $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};

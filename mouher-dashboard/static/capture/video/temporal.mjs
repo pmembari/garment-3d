@@ -9,8 +9,9 @@ import { baseChanged } from "../editor-state.mjs";
 export async function trackFromPrevious(step) {
   captureState.temporal=null;
   if(!$("videoTemporal").checked)return;
-  const i=steps.findIndex(s=>s.id===step);
-  const parent=steps[i-1]?.id, row=captureState.records.get(parent);
+  const source=captureState.sourceOrder||steps.map(s=>s.id);
+  const i=source.indexOf(step);
+  const parent=source[i-1], row=captureState.records.get(parent);
   if(!row?.semanticMask || row.temporal?.stale)return;
   const im=$("studioPhoto");await im.decode();
   const w=im.naturalWidth,h=im.naturalHeight;

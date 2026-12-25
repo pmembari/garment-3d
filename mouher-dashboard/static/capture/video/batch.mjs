@@ -33,6 +33,7 @@ export function updateBatchControls() {
 
 export function bindBatch(prepareFrame) {
   $("videoBatchStart").onclick = () => processBatch(prepareFrame);
+  $("videoTimelineStop").onclick = () => $("videoBatchStop").click();
   $("videoBatchStop").onclick = () => {
     stopRequested = true;
     $("videoBatchStop").disabled = true;
@@ -40,14 +41,16 @@ export function bindBatch(prepareFrame) {
   };
 }
 
-export async function processBatch(prepareFrame, start=0) {
+export async function processBatch(prepareFrame, start=0, selected=null, force=false) {
   if (captureState.busy || captureState.rec?.state === "recording" || !captureState.db) return;
-  const frames = steps.slice(start).filter(s => s.kind === "photo");
+  const order=captureState.sourceOrder||steps.map(s=>s.id);
+  const frames = steps.slice(start).filter(s => s.kind === "photo" && (!selected||selected.includes(s.id))).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   if (!frames.length) return;
   if (captureState.editBlob && captureState.dirty && !confirm("Discard unsaved edits before batch processing?")) return;
   const mode = $("videoApproval").value;
   stopRequested = false;
   captureState.videoBatchRunning = true;
+  $("videoTimelineStop").disabled=false;
   captureState.busy = true;
   close();
   buttons();
@@ -59,15 +62,18 @@ export async function processBatch(prepareFrame, start=0) {
       if (stopRequested) break;
       const existing=captureState.records.get(s.id);
       if(start>0 && existing?.temporal?.keyframe) break;
-      if(existing && !existing.temporal?.stale) continue;
+      if(existing?.temporal?.keyframe) continue;
+      if(existing && !existing.temporal?.stale && !force) continue;
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
       $("studioStep").value = String(captureState.index);
       status("AI processing " + s.title);
       try {
         await prepareFrame(s);
+        if(stopRequested)break;
         await analyzeEdit({autoAccept:false});
         const p = captureState.pending;
+        if(stopRequested){if(p?.attempt)await eco("discard",{session:captureState.session,attempt:p.attempt});captureState.pending=null;break;}
         if (!p?.attempt) throw Error("No usable analysis artifacts; review raw frame");
         const auto = mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
         const result = await eco("accept", {
@@ -91,6 +97,7 @@ export async function processBatch(prepareFrame, start=0) {
   } catch(e) { status(e.message); }
   finally {
     captureState.videoBatchRunning=false;
+    $("videoTimelineStop").disabled=true;
     captureState.busy=false;
     const index=steps.findIndex(s=>captureState.records.get(s.id)?.state==="review_pending");
     if(index>=0) captureState.index=index;

@@ -1,0 +1,15 @@
+<div class="actions" id="videoTimelineTools">
+<label><input id="videoSelectMode" type="checkbox"> Select frames</label>
+<label>From <input id="videoRangeStart" type="number" min="1" value="1" style="width:65px"></label>
+<label>To <input id="videoRangeEnd" type="number" min="1" value="1" style="width:65px"></label>
+<button id="videoSelectRange" type="button">Select range</button>
+<button id="videoSelectAll" type="button">All</button><button id="videoSelectNone" type="button">Clear</button>
+<button id="videoRunSelected" type="button">Run selected</button>
+<button id="videoRedoSelected" type="button">Reprocess selected</button>
+<button id="videoTimelineStop" type="button" disabled>Stop inference</button>
+<button id="videoMoveLeft" type="button">Move left</button><button id="videoMoveRight" type="button">Move right</button>
+<button id="videoRemoveFrames" type="button">Remove selected</button><button id="videoRestoreFrames" type="button">Restore removed</button>
+<label>Source time (s) <input id="videoAddTime" type="number" min="0" step="0.01" value="0" style="width:85px"></label>
+<button id="videoAddFrame" type="button">Add frame</button>
+<span id="videoSelectionStatus" role="status"></span>
+</div>

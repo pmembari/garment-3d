@@ -43,11 +43,12 @@ def propagate(previous, current, labels, fresh, edge=8):
     return result,coverage
 
 
-def downstream(rows, step):
+def downstream(rows, step, order=None):
     """Stop at an independent manually corrected keyframe."""
     result=[]
-    for row in sorted(rows,key=lambda r:r["step"]):
-        if row["step"]<=step or row.get("kind")!="photo":
+    rank = {s:i for i,s in enumerate(order or sorted({r["step"] for r in rows}))}
+    for row in sorted(rows,key=lambda r:rank.get(r["step"],-1)):
+        if rank.get(row["step"],-1)<=rank.get(step,-1) or row.get("kind")!="photo":
             continue
         if row.get("temporal",{}).get("keyframe"):
             break

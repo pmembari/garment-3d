@@ -65,6 +65,10 @@ def extract_video(source, directory, sampling, expected_size=FULL_HD):
 def register(app, eco_path):
     from backend.routes.video_editing import register_editor
     register_editor(app, eco_path, extract_video, parse_sampling)
+    from backend.routes.frame_manager import register_manager
+    register_manager(app, eco_path)
+    from backend.routes.yolo_segmentation import register_yolo
+    register_yolo(app, eco_path)
 
     @app.post("/api/capture/video/upload")
     def video_upload():

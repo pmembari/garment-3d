@@ -55,9 +55,11 @@ export function updateAnnotationSteps() {
       steps
         .slice(0, i)
         .some((x) => !x.optional && captureState.records.get(x.id)?.state !== "accepted");
-    b.onclick = () => navigate(i);
+    b.dataset.frameId=s.id;
+    b.onclick = e => {if(window.mouherSelectFrame?.(e,i))return;navigate(i);};
     root.append(b);
   });
+  window.mouherPaintSelection?.();
   root
     .querySelector("[aria-current=step]")
     ?.scrollIntoView({ block: "nearest", inline: "nearest" });

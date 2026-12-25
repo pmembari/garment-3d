@@ -95,7 +95,7 @@ def eco_temporal():
         step, parent = d.get("step"), d.get("parent")
         with capture_qa_lock:
             manifest = json.loads((root / "video/manifest.json").read_text())
-            ids = [r["step"] for r in manifest["frames"]]
+            ids = [r["step"] for r in sorted(manifest["frames"],key=lambda f:f["sourceIndex"])]
             if step not in ids or parent not in ids or abs(ids.index(step)-ids.index(parent)) != 1:
                 raise ValueError("Temporal propagation requires adjacent sampled frames")
             row = json.loads(record_path(root, parent).read_text())

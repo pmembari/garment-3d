@@ -401,7 +401,7 @@ def eco_accept():
             write_record(root, record)
             if record.get("temporal", {}).get("keyframe"):
                 from backend.capture.temporal import downstream
-                for later in downstream(dataset_records(root), step):
+                for later in downstream(dataset_records(root), step, [f["step"] for f in sorted(json.loads((root / "video/manifest.json").read_text())["frames"], key=lambda f:f["sourceIndex"])]):
                     later.setdefault("temporal", {})["stale"] = True
                     write_record(root, later)
         return jsonify(record=record, path=str(root))
