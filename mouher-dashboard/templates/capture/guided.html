@@ -102,7 +102,7 @@
                 Studio</strong>
               <div class="annotation-steps"><span>Capture ✓</span><span
                   class="current">Annotate</span><span>Quality</span><span>Finalize</span></div><small
-                id="annotationFrame"></small><small id="annotationDimensions">Captured image</small><button
+                id="annotationFrame"></small><small id="projectIdentity">Build {{ build_revision }} · Session pending</small><small id="annotationDimensions">Captured image</small><button
                 id="annotationFullscreen" type="button">Full screen</button><button type="button"
                 id="annotationToggleTools" aria-pressed="true">Tools</button><button type="button"
                 id="annotationToggleInspector" aria-pressed="true">Inspector</button><button type="button"
@@ -137,7 +137,7 @@
                       preserveAspectRatio="none" aria-label="Annotation canvas"></svg></section>
                 </div><img id="studioMask" hidden alt="Foreground mask">
               </div>
-              <div class="annotation-inspector">{% if request.args.get("format") == "video" %}<details id="unifiedQuality" class="annotation-panel" open><summary>Image verification</summary><p id="unifiedLiveQA" role="status">Camera off — recorded frame QA below.</p></details><div id="unifiedProjectList" hidden></div><div id="unifiedCaptureSettings" hidden></div>{% endif %}<label class="annotation-width">Panel width <input
+              <div class="annotation-inspector">{% if request.args.get("format") == "video" %}<details id="unifiedQuality" class="annotation-panel" open><summary>Image verification</summary><p id="unifiedLiveQA" role="status">Camera off — recorded frame QA below.</p></details><div id="unifiedProjectList" hidden></div><details class="annotation-panel"><summary>Project diagnostics</summary><button id="projectCheck" type="button">Check / reconnect session</button><p id="projectDiagnostic" role="status"></p></details><div id="unifiedCaptureSettings" hidden></div>{% endif %}<label class="annotation-width">Panel width <input
                     id="annotationPanelWidth" type="range" min="200" max="440" value="280"></label>
                 <section id="studioPolygonControls" hidden>
                   <details class="annotation-panel annotation-light-panel">
@@ -294,7 +294,7 @@
                   {% if request.args.get("format") == "video" %}<label>Review filter <select id="extractFrameFilter"><option value="processed">All processed frames (including QA failures)</option><option value="passed">QA-passed frames only</option><option value="manual">Manually approved frames only</option></select></label><p class="annotation-region-note">Review is optional. Quality reports are included in the manifest. Invalid or empty masks are skipped.</p>{% else %}<p class="annotation-region-note">Only approved QA-passed frames are exported.</p>{% endif %}
                   <label><input id="extractGaussian" type="checkbox"> Prepare Gaussian Splatting dataset (shared crop, JPEG + masks)</label>
                   <p class="annotation-region-note">Full-resolution masks. Current editor view matches Foreground or Subject only; other views use all foreground classes. Export saves current pending edits first; other unsaved drafts must be reviewed.</p><button id="previewExportMask" type="button">Preview export mask</button><button id="annotationExtract" type="button">Export foreground dataset</button>
-                  <p id="annotationExtractStatus" class="annotation-region-note" role="status"></p>
+                  <img id="actualExportPreview" hidden alt="Backend generated export preview" style="max-width:100%"><p id="annotationExtractStatus" class="annotation-region-note" role="status"></p>
                 </details>
                 <details class="annotation-panel annotation-qa">
                   <summary>Quality assurance details</summary>

@@ -20,6 +20,7 @@ export function distance(a, b) {
 
 export function drawPolygons() {
   svg.replaceChildren();
+  if(["foreground","subject","binary"].includes(captureState.view))return;
   const rect = svg.getBoundingClientRect();
   const pw = rect.width || 1,
     ph = rect.height || 1;

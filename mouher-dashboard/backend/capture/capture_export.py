@@ -117,6 +117,10 @@ def _load_state(root, row):
 
 def _semantic_mask(root, row, shape, state):
     semantic = _load_mask(root, row, "semanticMask", shape, "semantic mask")
+    if state is not None and row.get("baseMask"):
+        base = _load_mask(root, row, "baseMask", shape, "base mask")
+        if base is not None:
+            return compose_masks(state, shape, base)["labels"]
     if semantic is not None:
         return semantic
     if state is None:
@@ -128,14 +132,14 @@ def _semantic_mask(root, row, shape, state):
 def _select_mask(root, row, shape, mode, state, class_ids, annotation_ids):
     if mode == "subject":
         subject = _load_mask(root, row, "subjectMask", shape, "subject mask")
-        if subject is not None:
+        if subject is not None and not (state is not None and row.get("baseMask")):
             return (subject > 0).astype(np.uint8) * 255, state
         semantic = _semantic_mask(root, row, shape, state)
         classes = state["classes"] if state else DEFAULT_CLASSES
         return derive_subject(semantic, classes), state
     if mode == "foreground":
         binary = _load_mask(root, row, "binaryMask", shape, "binary mask")
-        if binary is not None:
+        if binary is not None and not (state is not None and row.get("baseMask")):
             return (binary > 0).astype(np.uint8) * 255, state
         semantic = _semantic_mask(root, row, shape, state)
         return derive_binary(semantic), state
@@ -250,6 +254,25 @@ def foreground_pixels(image, mask, treatment="transparent"):
     result = image.copy()
     result[~selected] = 255 if treatment == "white" else 0
     return result
+
+
+def preview_frame(root, data):
+    import base64
+    from dataset_storage import record_path
+    mode, _, steps, annotations, classes = _validate_options(data)
+    if not steps or len(steps) != 1:
+        raise ValueError("Choose exactly one saved frame")
+    row = json.loads(record_path(root, steps[0]).read_text())
+    image = _decode_image(_safe_path(root,row["file"],"capture"),cv2.IMREAD_COLOR)
+    state = _load_state(root,row)
+    mask,_ = _select_mask(root,row,image.shape[:2],mode,state,classes,annotations)
+    pixels = foreground_pixels(image,mask,data.get("backgroundTreatment","transparent"))
+    saved = _load_mask(root,row,"subjectMask" if mode=="subject" else "binaryMask",image.shape[:2],"saved mask") if mode in ("subject","foreground") else None
+    return dict(png=base64.b64encode(_png_bytes(pixels)).decode("ascii"),
+                mask=base64.b64encode(_png_bytes(mask)).decode("ascii"),
+                foregroundPixels=int(np.count_nonzero(mask)),width=image.shape[1],height=image.shape[0],
+                changedPixels=int(np.count_nonzero((saved>0)!=(mask>0))) if saved is not None else None,
+                step=steps[0],session=root.name)
 
 
 def extract_session(root, data):

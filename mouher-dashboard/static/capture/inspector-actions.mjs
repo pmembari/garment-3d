@@ -10,7 +10,7 @@ export function initializeSemanticInspector() {
   const extractMode = $("extractMode");
   if (extractMode) extractMode.onchange = syncExtractControls;
   const effectiveMode=()=>$("extractMode").value==="view"?(captureState.view==="subject"?"subject":"foreground"):$("extractMode").value;
-  $("previewExportMask").onclick=()=>{const mode=effectiveMode();if(!["foreground","subject"].includes(mode)){status("Choose Foreground or Subject for exact mask preview");return;}setView(mode);status("Full-resolution "+mode+" preview; export uses this mask after saving");};
+  $("previewExportMask").onclick=async()=>{if(captureState.busy)return;const mode=effectiveMode();if(!["foreground","subject"].includes(mode)){status("Choose Foreground or Subject for exact mask preview");return;}if(captureState.dirty||captureState.draft.length){status("Save keyframe before verifying the disk export");return;}try{const d=await eco("export-preview",{session:captureState.session,steps:[steps[captureState.index].id],mode,backgroundTreatment:$("extractGaussian").checked?"black":$("extractBackgroundTreatment").value});const im=$("actualExportPreview");im.src="data:image/png;base64,"+d.png;im.hidden=false;setView(mode);$("annotationExtractStatus").textContent="Actual backend PNG: "+d.width+" × "+d.height+" · "+d.foregroundPixels+" foreground pixels · "+(d.changedPixels??"unknown")+" pixels differ from stored mask";}catch(e){status(e.message);}};
   const extractButton = $("annotationExtract");
   if (extractButton)
     extractButton.onclick = async () => {
@@ -95,6 +95,7 @@ export function initializeSemanticInspector() {
         statusNode.textContent =
           "Extracting selected masks and cropped images locally…";
       try {
+        const diag=await eco("diagnostics",{session:options.session});if(!diag.exists)throw Error("Session missing: "+diag.path+" — use Open project to reconnect");
         const result = await eco("extract", options);
         const skipped = result.skipped?.length
           ? " (" + result.skipped.length + " skipped)"

@@ -30,6 +30,7 @@ export function bindUnified(){
       if(captureState.pending?.attempt)await eco("discard",{session:captureState.session,attempt:captureState.pending.attempt});
       const next=id||crypto.randomUUID();
       const data=await eco("session",{session:next});
+      if(id){const diag=await eco("diagnostics",{session:next});if(!diag.exists||!diag.frames)throw Error("Existing video project not found: "+next);}
       close();releaseClip();clearPreview();invalidateFrameCache();
       captureState.session=next;captureState.records=new Map(data.records.map(r=>[r.step,r]));
       localStorage.setItem("mouherGeometrySession-"+configKey,next);
@@ -50,7 +51,7 @@ export function bindUnified(){
   $("unifiedNew").onclick=()=>switchProject();
   $("unifiedClose").onclick=()=>switchProject();
   $("unifiedDiscard").onclick=()=>{if(locked())return;if(captureState.videoEditorOpen){if(confirm("Discard this unsampled clip and its edits?")){releaseClip();status("Unsampled clip discarded");}}else if(captureState.dirty||captureState.pending){if(confirm("Discard unsaved frame edits?"))$("studioDiscard").click();}else status("No unsaved edits.");};
-  $("unifiedProjects").onclick=()=>{remember();const list=$("unifiedProjectList");list.hidden=!list.hidden;if(list.hidden)return;shell.classList.remove("hide-inspector");list.replaceChildren();for(const p of projects()){const button=document.createElement("button");button.type="button";button.textContent=p.frames+" frames · "+p.date.slice(0,10)+" · "+p.id.slice(0,8);button.onclick=()=>switchProject(p.id);list.append(button);}if(!list.children.length)list.textContent="No saved projects in this browser yet.";};
+  $("unifiedProjects").onclick=async()=>{remember();const list=$("unifiedProjectList");list.hidden=!list.hidden;if(list.hidden)return;shell.classList.remove("hide-inspector");list.replaceChildren();let available;try{available=(await eco("projects",{})).projects;}catch(e){list.textContent=e.message;return;}for(const p of available){const button=document.createElement("button");button.type="button";button.textContent=p.frames+" frames · "+new Date(p.modified*1000).toISOString().slice(0,10)+" · "+p.id.slice(0,8);button.onclick=()=>switchProject(p.id);list.append(button);}if(!list.children.length)list.textContent="No saved video projects found on disk.";};
   $("unifiedTimeline").onclick=()=>{const collapsed=shell.classList.toggle("timeline-collapsed");$("unifiedTimeline").setAttribute("aria-expanded",String(!collapsed));};
   const config=$("studioConfigPanel");settings.prepend(config);config.hidden=false;
   $("studioStart").hidden=true;$("studioConfigure").hidden=false;$("studioConfigure").textContent="Apply capture configuration";
@@ -76,7 +77,9 @@ export function bindUnified(){
     }catch(e){if(revision===generation)$("unifiedLiveQA").textContent="Live QA unavailable: "+e.message;}
     finally{checking=false;}
   }
+  $("projectCheck").onclick=async()=>{try{const d=await eco("diagnostics",{session:captureState.session});$("projectDiagnostic").textContent=d.path+" · "+d.saved+" saved / "+d.frames+" frames · "+(d.exists?"Found":"Missing");if(!d.exists){$("unifiedProjectList").hidden=true;$("unifiedProjects").click();}else status("Session verified on disk");}catch(e){$("projectDiagnostic").textContent=e.message;}};
   window.mouherUnifiedMedia=()=>{
+    $("projectIdentity").textContent=$("captureBuild").textContent.split(" · ")[0]+" · "+(captureState.session||"Session pending");
     shell.hidden=false;shell.classList.add("annotation-expanded");
     const busy=locked();for(const id of ["unifiedNew","unifiedClose","unifiedImport","unifiedProjects","unifiedDiscard"])$(id).disabled=busy;
     $("videoFile").disabled=busy;$("videoImport").hidden=true;

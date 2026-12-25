@@ -122,13 +122,59 @@ def eco_temporal():
         return jsonify(error=str(e)),400
 
 
+@app.post("/api/capture/eco/projects")
+def eco_projects():
+    base = Path.home() / "mouher/captures/eco"
+    projects = []
+    with capture_qa_lock:
+        for folder in sorted(base.glob("*")):
+            if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9-]{36}", folder.name):
+                continue
+            try:
+                manifest = json.loads((folder / "video/manifest.json").read_text())
+                projects.append(dict(id=folder.name, frames=len(manifest["frames"]),
+                                     saved=len(dataset_records(folder)), modified=folder.stat().st_mtime))
+            except (OSError, ValueError, KeyError):
+                continue
+    return jsonify(projects=sorted(projects,key=lambda p:p["modified"],reverse=True),build=context.BUILD_REVISION)
+
+
+@app.post("/api/capture/eco/diagnostics")
+def eco_diagnostics():
+    try:
+        root = context.eco_path((request.get_json() or {}).get("session"))
+        with capture_qa_lock:
+            exists = root.is_dir()
+            manifest = root / "video/manifest.json"
+            frames = json.loads(manifest.read_text())["frames"] if manifest.is_file() else []
+            rows = dataset_records(root) if exists else []
+            return jsonify(session=root.name,path=str(root),exists=exists,frames=len(frames),
+                           saved=len(rows),build=context.BUILD_REVISION)
+    except Exception as e:
+        return jsonify(error=str(e)),400
+
+
+@app.post("/api/capture/eco/export-preview")
+def eco_export_preview():
+    try:
+        from capture_export import preview_frame
+        d = request.get_json() or {}
+        root = context.eco_path(d.get("session"))
+        if not root.is_dir():
+            raise ValueError("Capture session not found: " + root.name)
+        with capture_qa_lock:
+            return jsonify(preview_frame(root,d))
+    except Exception as e:
+        return jsonify(error=str(e)),400
+
+
 @app.post("/api/capture/eco/extract")
 def eco_extract():
     d = request.get_json() or {}
     try:
         root = context.eco_path(d.get("session"))
         if not root.is_dir():
-            raise ValueError("Capture session not found")
+            raise ValueError("Capture session not found: " + root.name + " at " + str(root))
         from capture_export import extract_session
 
         with capture_qa_lock:
