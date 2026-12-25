@@ -1,4 +1,4 @@
-import { $,steps } from "../configuration.mjs";
+import { $,steps,token } from "../configuration.mjs";
 import { captureState } from "../state.mjs";
 import { status } from "../capture-ui.mjs";
 let selected=new Set(),anchor=null,session=null;
@@ -7,6 +7,23 @@ function sync(){
   const ids=new Set(steps.map(s=>s.id));selected=new Set([...selected].filter(id=>ids.has(id)));
 }
 export function bindTimeline({run,save}){
+  let thumbSession=null;
+  const thumbs=new Map();
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.isIntersecting)continue;
+      const image=entry.target;observer.unobserve(image);
+      const id=image.dataset.step, current=captureState.session;
+      if(thumbSession!==current){thumbs.clear();thumbSession=current;}
+      if(!thumbs.has(id)){
+        const promise=fetch("/api/capture/video/frame",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({session:current,step:id})})
+          .then(async r=>{if(!r.ok)throw Error("Frame unavailable");const bitmap=await createImageBitmap(await r.blob());const canvas=document.createElement("canvas");canvas.width=112;canvas.height=63;const ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0,112,63);bitmap.close();return canvas.toDataURL("image/jpeg",.7);});
+        thumbs.set(id,promise);promise.catch(()=>{if(thumbs.get(id)===promise)thumbs.delete(id);});
+      }
+      thumbs.get(id).then(url=>{if(image.isConnected&&captureState.session===current)image.src=url;}).catch(()=>{});
+    }
+  },{root:$("annotationFilmstrip"),rootMargin:"120px"});
+  window.mouherLoadThumb=(image,id)=>{image.dataset.step=id;observer.observe(image);};
   const paint=()=>{sync();for(const b of $("annotationFilmstrip").querySelectorAll("[data-frame-id]")){
     const on=selected.has(b.dataset.frameId);b.style.outline=on?"2px solid #a78bfa":"";b.setAttribute("aria-pressed",String(on));
     const record=captureState.records.get(b.dataset.frameId);b.style.boxShadow=record?.temporal?.keyframe?"inset 0 -4px #eab308":record?.temporal?.learningMode==="interpolate"&&!record.temporal.stale?"inset 0 -4px #22c55e":"";

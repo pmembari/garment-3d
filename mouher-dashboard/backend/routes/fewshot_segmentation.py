@@ -67,7 +67,9 @@ def register_fewshot(app,eco_path):
                     if delta is not None:corrections.append((source,delta,row["step"]))
                     used.append({"step":row["step"],"revision":row["temporal"].get("revision",0)})
                 if not refs:return jsonify(references=[],classes=[])
-                out,coverage=match(current,fresh,refs,similarity,edge,d.get("deep") is True)
+                # Local corrections only: never replace unrelated semantic pixels.
+                out=fresh.copy();coverage=0.0
+                if not corrections:raise ValueError("No saved manual correction delta; save a corrected reference with its base mask first")
                 protected=np.zeros(fresh.shape,bool)
                 uncertainty=None
                 fraction=None
@@ -75,13 +77,14 @@ def register_fewshot(app,eco_path):
                     if len(refs)!=2:raise ValueError("Two usable bounding references required")
                     l,r=(rank[row["step"]] for row in rows)
                     fraction=(rank[step]-l)/(r-l)
-                    out,uncertainty=interpolate(current,out,refs[0],refs[1],fraction)
+                    # Only explicit edit deltas are propagated; full masks remain untouched.
                     # Explicit edits use the same two-sided fusion policy.
                     if len(corrections)==2:
                         left,lv=transfer(corrections[0][0],current,corrections[0][1],out)
                         right,rv=transfer(corrections[1][0],current,corrections[1][1],out)
                         out,_=fuse(out,left,right,lv,rv,fraction)
                         protected=lv|rv
+                        uncertainty=float((lv&rv&(left!=right)).sum()/max(1,protected.sum()))
                         corrections=[]
                 # Single usable correction or non-interpolation mode.
                 for source,delta,ref_step in corrections:
@@ -91,7 +94,12 @@ def register_fewshot(app,eco_path):
                         out[use]=candidate[use];protected |= use
                     except (ValueError,cv2.error) as exc:
                         warnings.append(ref_step+": "+str(exc))
+                # Add foreground only into background, remove only subject pixels; never reclassify another foreground class.
+                subject_ids=[i for i,c in classes.items() if c.get("role")=="subject"]
+                allowed=((fresh==0)&np.isin(out,subject_ids)) | (np.isin(fresh,subject_ids)&(out==0))
+                out=np.where(allowed,out,fresh).astype(np.uint8)
                 changed=int(np.count_nonzero(out!=fresh))
+                coverage=float(changed/max(1,np.count_nonzero(protected)))
                 ok,png=cv2.imencode(".png",out)
                 if not ok:raise ValueError("Cannot encode mask")
                 return jsonify(mask=base64.b64encode(png.tobytes()).decode("ascii"),classes=list(classes.values()),references=used,coverage=coverage,changedPixels=changed,correctionPixels=int(protected.sum()),warnings=warnings,uncertainty=uncertainty,fraction=fraction)

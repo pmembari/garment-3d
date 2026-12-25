@@ -118,29 +118,17 @@
                 data-annotation-view="instances">Instances</button><button id="annotationFit">Fit</button><label>Zoom
                 <input id="annotationZoom" type="range" min="100" max="300" value="100"></label></div>
             <div class="annotation-workspace">
-              <nav class="annotation-tools" aria-label="Annotation tools">
-                <details open>
-                  <summary>✦ Segment</summary><button data-annotation-tool="smart">＋ Foreground point
-                    (A)</button><button data-annotation-tool="negative">− Background point (S)</button>
-                </details>
-                <details open>
-                  <summary>✎ Semantic Annotation</summary><button data-annotation-tool="vertex">↖ Vertices
-                    (V)</button><button data-annotation-tool="include" aria-pressed="true">⬠ Class polygon
-                    (P)</button><button data-annotation-tool="exclude">⬠ Background polygon (X)</button><button
-                    data-annotation-tool="brush">✎ Class brush (B)</button><button data-annotation-tool="eraser">⌫
-                    Eraser (E)</button>
-                </details>
-                <details>
-                  <summary>▦ Select</summary><button data-annotation-tool="select">➤ Select annotation (Q)</button><button data-annotation-tool="region">▦ Select region (R)</button>
-                </details>
-                <details>
-                  <summary>□ Crop / ROI</summary><button data-annotation-tool="box">□ Subject box (M)</button>
-                </details>
-                <details>
-                  <summary>✋ Navigate</summary><button data-annotation-tool="pan">✋ Pan (H)</button>
-                </details><button id="annotationDelete" type="button" class="annotation-delete-button"
-                  title="Delete selected annotation or vertex (Delete)">Delete selected</button>
-              </nav>
+              <nav class="annotation-tools" aria-label="Annotation tools"><button type="button" data-annotation-tool="select" title="Select (Q)" aria-label="Select (Q)">↖</button>
+<button type="button" data-annotation-tool="include" title="Add polygon (P)" aria-label="Add polygon (P)">⬠</button>
+<button type="button" data-annotation-tool="exclude" title="Remove polygon (X)" aria-label="Remove polygon (X)">⊖</button>
+<button type="button" data-annotation-tool="brush" title="Brush (B)" aria-label="Brush (B)">＋</button>
+<button type="button" data-annotation-tool="eraser" title="Eraser (E)" aria-label="Eraser (E)">−</button>
+<button type="button" data-annotation-tool="vertex" title="Vertices (V)" aria-label="Vertices (V)">◇</button>
+<button type="button" data-annotation-tool="pan" title="Pan (H)" aria-label="Pan (H)">✥</button>
+<button type="button" data-annotation-tool="smart" title="Foreground point (A)" aria-label="Foreground point (A)">✦</button>
+<button type="button" data-annotation-tool="negative" title="Background point (S)" aria-label="Background point (S)">⊟</button>
+<button type="button" data-annotation-tool="region" title="Region (R)" aria-label="Region (R)">▦</button>
+<button type="button" data-annotation-tool="box" title="Subject box (M)" aria-label="Subject box (M)">□</button><button id="annotationDelete" type="button" title="Delete selected" aria-label="Delete selected">⌫</button></nav>
               <div class="annotation-stage" id="annotationStage">
                 <div class="annotation-surface" id="annotationSurface"><img id="studioPhoto" hidden
                     alt="Captured photo"><canvas id="annotationPreview"></canvas>
@@ -151,7 +139,7 @@
               <div class="annotation-inspector"><label class="annotation-width">Panel width <input
                     id="annotationPanelWidth" type="range" min="200" max="440" value="280"></label>
                 <section id="studioPolygonControls" hidden>
-                  <details class="annotation-panel annotation-light-panel" open>
+                  <details class="annotation-panel annotation-light-panel">
                     <summary>Light &amp; luminance</summary>
                     <p class="annotation-region-note">Adjust the working capture for QA and saving. The original
                       source file is preserved for re-editing.</p>
@@ -178,7 +166,7 @@
                     <p id="annotationLightStatus" class="annotation-region-note" role="status">Original capture (no
                       light edits)</p>
                   </details>
-                  <details class="annotation-panel" open>
+                  <details class="annotation-panel">
                     <summary>AI Segmentation</summary><label>Model <select id="mobileModel">
                         <option value="auto">Auto (human scans)</option>
                         <option value="human">MediaPipe semantic human</option>
@@ -193,14 +181,14 @@
                       hair or face. Use Subject box (M) to adjust.</p><button id="mobileRun" type="button">Run / retry
                       mobile AI</button>
                   </details>
-                  <details class="annotation-panel" open>
+                  <details class="annotation-panel">
                     <summary>AI Segmentation Classes</summary>
                     <p class="annotation-region-note">Toggle automatically detected foreground classes. This does not
                       change the active drawing class.</p>
                     <div id="mobileClasses" class="annotation-regions"></div>
                   </details>
                   <details class="annotation-panel" open>
-                    <summary>Annotation Classes</summary>
+                    <summary>Classes</summary>
                     <p class="annotation-region-note">Select a class before drawing a polygon or brush.</p>
                     <div id="semanticClasses" class="semantic-class-list" role="group"
                       aria-label="Active annotation class"></div>
@@ -221,7 +209,7 @@
                       <button id="addSemanticClass" type="button">+ Create class</button>
                     </details>
                   </details>
-                  <details class="annotation-panel" open>
+                  <details class="annotation-panel">
                     <summary>Object Instances</summary>
                     <p class="annotation-region-note">Objects remain independent even when they share a class. Select the active instance before drawing.</p>
                     <div id="annotationObjects" class="annotation-object-list" role="group"
@@ -236,7 +224,7 @@
                       <button id="addAnnotationObject" type="button">+ Create object</button>
                     </details>
                   </details>
-                  <details class="annotation-panel" open>
+                  <details class="annotation-panel">
                     <summary>Annotation Layers</summary>
                     <p class="annotation-region-note">Select, reclassify or delete individual polygons and brush
                       strokes.</p>
@@ -269,7 +257,7 @@
                       id="studioPolygonReset">Restore automatic mask</button>
                   </details>
                 </section>
-                <details class="annotation-panel annotation-extract-panel" open>
+                <details class="annotation-panel annotation-extract-panel">
                   <summary>Extract foreground + crops</summary>
                   <p class="annotation-region-note">Save selected foreground masks, transparent cutouts and
                     tightly cropped captures locally inside this session's <code>exports/</code> folder.</p>
@@ -325,7 +313,7 @@
               <p id="studioPolygonCount"></p><small id="annotationLiveStatus" role="status"></small><button
                 id="annotationRecapture">Recapture</button><button id="annotationExit">Back to capture</button><button
                 id="studioPolygonClose">Close polygon</button><button id="studioPolygonUndo">Undo</button><button
-                id="studioPolygonRedo">Redo</button><button id="studioPolygonAnalyze" class="primary">{{ "Save & Apply" if request.args.get("format") == "video" else "Apply edits & check quality" }}</button><button id="studioAccept" class="primary" disabled>{{ "Export Dataset" if request.args.get("format") == "video" else "Accept & Next →" }}</button>
+                id="studioPolygonRedo">Redo</button><button id="studioPolygonAnalyze" class="primary">{{ "Save keyframe" if request.args.get("format") == "video" else "Apply edits & check quality" }}</button><button id="studioAccept" class="primary" disabled>{{ "Export Dataset" if request.args.get("format") == "video" else "Accept & Next →" }}</button>
             </div>
           </section><video id="studioClip" hidden></video>
         </section>

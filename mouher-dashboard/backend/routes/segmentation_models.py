@@ -16,6 +16,8 @@ CATALOG={
         "preprocessor_config.json":"https://huggingface.co/facebook/dinov2-small/resolve/main/preprocessor_config.json",
         "model.safetensors":"https://huggingface.co/facebook/dinov2-small/resolve/main/model.safetensors",
     },("torch","transformers","safetensors")),
+    "yolo11m-seg":("yolo",{"yolo11m-seg.pt":"https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m-seg.pt"},("ultralytics",)),
+    "yolo11n-seg":("yolo",{"yolo11n-seg.pt":"https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt"},("ultralytics",)),
     "yolo11s-seg":("yolo",{"yolo11s-seg.pt":"https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-seg.pt"},("ultralytics",)),
 }
 

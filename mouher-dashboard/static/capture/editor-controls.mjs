@@ -1,5 +1,5 @@
 import { buttons, status } from "./capture-ui.mjs";
-import { $, steps } from "./configuration.mjs";
+import { $, steps, format } from "./configuration.mjs";
 import { baseChanged } from "./editor-state.mjs";
 import { renderSemanticInspector } from "./inspector.mjs";
 import { drawPolygons } from "./overlay.mjs";
@@ -49,6 +49,10 @@ export function updateAnnotationSteps() {
     b.textContent =
       (captureState.records.get(s.id)?.state === "accepted" ? "✓ " : "") + (i + 1);
     b.title = s.title;
+    if(format==="video"&&s.kind==="photo"){
+      const label=document.createElement("span");label.textContent=String(i+1);b.replaceChildren(label);b.classList.add("studio-frame");
+      const image=document.createElement("img");image.alt="";image.loading="lazy";b.prepend(image);window.mouherLoadThumb?.(image,s.id);
+    }
     b.setAttribute("aria-current", i === captureState.index ? "step" : "false");
     b.disabled =
       i > captureState.index &&

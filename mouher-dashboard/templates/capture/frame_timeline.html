@@ -1,19 +1,19 @@
 <div class="actions" id="videoTimelineTools">
-<label><input id="videoSelectMode" type="checkbox"> Select frames</label>
+<div class="studio-range"><label><input id="videoSelectMode" type="checkbox"> Select frames</label>
 <label>From <input id="videoRangeStart" type="number" min="1" value="1" style="width:65px"></label>
 <label>To <input id="videoRangeEnd" type="number" min="1" value="1" style="width:65px"></label>
 <button id="videoSelectRange" type="button">Select range</button>
 <button id="videoSelectAll" type="button">All</button><button id="videoSelectNone" type="button">Clear</button>
-<button id="videoRunSelected" type="button">Initial segmentation selected</button>
-<button id="videoRedoSelected" type="button">Few-shot adapt selected</button><button id="videoResetSelected" type="button">Reset AI selected</button>
-<button id="videoInterpolateAll" type="button">Interpolate between keyframes</button>
+</div><div class="studio-jobs"><button id="videoRunSelected" type="button">Initial segmentation selected</button>
+<button id="videoRedoSelected" type="button">Adapt selected</button><button id="videoResetSelected" type="button">Reset AI selected</button>
+<button id="videoInterpolateAll" type="button">Adapt between keys</button>
 <button id="videoInterpolateSelected" type="button">Interpolate selected range</button>
 <span>Gold = manual keyframe · Green = interpolated</span>
 <button id="videoTimelineStop" type="button" disabled>Stop inference</button>
-<button id="videoMoveLeft" type="button">Move left</button><button id="videoMoveRight" type="button">Move right</button>
+</div><details class="studio-more"><summary>Frame tools</summary><div class="actions"><button id="videoMoveLeft" type="button">Move left</button><button id="videoMoveRight" type="button">Move right</button>
 <button id="videoRemoveFrames" type="button">Remove selected</button><button id="videoRestoreFrames" type="button">Restore removed</button>
 <label>Source time (s) <input id="videoAddTime" type="number" min="0" step="0.01" value="0" style="width:85px"></label>
 <button id="videoAddFrame" type="button">Add frame</button>
-<span id="videoSelectionStatus" role="status"></span>
-<details style="width:100%"><summary>Adaptation results / errors / manual references</summary><div id="videoTimelineDiagnostics" style="max-height:120px;overflow:auto" role="status"></div></details>
+</div></details><span id="videoSelectionStatus" role="status"></span>
+<details class="studio-diagnostics"><summary>Results / errors</summary><div id="videoTimelineDiagnostics" style="max-height:120px;overflow:auto" role="status"></div></details>
 </div>

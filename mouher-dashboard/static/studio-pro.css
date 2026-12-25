@@ -1,0 +1,43 @@
+/* Professional studio shell; preserve the existing canvas and event bindings. */
+#annotationShell{--accent:#596be5;--panel:#181a21;--line:#30333d;--tools-width:48px;--inspector-width:270px;background:#101116;color:#e5e7eb;color-scheme:dark;font:13px system-ui}
+#annotationShell .annotation-header,#annotationShell .annotation-views,#annotationShell .annotation-footer,#annotationShell .annotation-quality-bar{background:#181a21;border-color:var(--line);padding:7px 10px}
+#annotationShell .annotation-steps{display:none}
+#annotationShell .annotation-header strong{margin-right:auto;letter-spacing:-.3px}
+#annotationShell button{background:#23252e;border:1px solid #363944;border-radius:5px;color:#e5e7eb}
+#annotationShell button.primary,#annotationShell button[aria-pressed=true]{background:#374cde;border-color:#6375ff}
+#annotationShell .annotation-workspace{gap:0;padding:0}
+#annotationShell .annotation-stage{border-radius:0;background:radial-gradient(ellipse at center,#252832,#0c0d12 80%)}
+#annotationShell .annotation-tools,#annotationShell .annotation-inspector{border-radius:0;border:0;background:#181a21}
+#annotationShell .annotation-tools{padding:5px;display:flex!important;flex-direction:column;gap:4px;border-right:1px solid var(--line)}
+#annotationShell .annotation-tools button{height:34px;width:34px;flex:none;font-size:19px;text-align:center;padding:0;background:transparent;border-color:transparent}
+#annotationShell .annotation-tools button[aria-pressed=true]{background:#374cde;border-color:#6375ff}
+#annotationShell .annotation-inspector{border-left:1px solid var(--line);padding:10px}
+#annotationShell .annotation-panel{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:7px 0}
+#annotationShell .semantic-class-row.active,#annotationShell .annotation-object-row.active{background:#303543;outline:1px solid #596be5}
+#annotationShell .annotation-footer{display:flex;flex-wrap:wrap;justify-content:flex-end;position:relative}
+#annotationShell #videoTimelineTools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;margin:0;padding:0}
+#annotationShell .studio-range,#annotationShell .studio-jobs{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#annotationShell .studio-range input[type=number]{background:#101116;color:#e5e7eb;border:1px solid #363944;padding:4px}
+#annotationShell .studio-more,#annotationShell .studio-diagnostics{position:relative;margin:0;padding:4px 8px;border:1px solid #363944;border-radius:5px;font-size:11px}
+#annotationShell .studio-more[open]>div,#annotationShell .studio-diagnostics[open]>div{position:absolute;bottom:calc(100% + 6px);right:0;background:#181a21;border:1px solid #414551;border-radius:8px;box-shadow:0 12px 30px #0009;padding:12px;width:min(560px,85vw);max-height:40dvh!important;overflow:auto;z-index:25}
+#annotationShell #annotationFilmstrip{flex:1 1 100%;width:100%;padding:3px 1px 5px}
+#annotationShell #annotationFilmstrip .studio-frame{width:72px;height:60px;display:flex;flex-direction:column;align-items:center;padding:3px;gap:2px;justify-content:center}
+#annotationShell .studio-frame img{width:64px;height:36px;object-fit:contain;background:#11141b;display:block;border-radius:3px}
+#annotationShell #annotationFilmstrip [aria-current=step]{border:2px solid #8190ff;background:#303c74}
+#annotationShell #annotationLiveStatus{order:10}
+#annotationShell .annotation-quality-bar{padding:3px 10px}
+#annotationShell .annotation-quality-bar:has(#annotationQABadges:not([hidden])){max-height:70px;overflow:auto}
+@media(max-width:600px){
+ #annotationShell .annotation-workspace{position:relative;display:flex;flex-direction:column}
+ #annotationShell .annotation-stage{flex:1 1 0;min-height:0}
+ #annotationShell .annotation-tools{flex-direction:row;max-height:48px;overflow-x:auto;border:0}
+ #annotationShell .annotation-tools button{width:40px;height:40px}
+ #annotationShell .annotation-inspector{position:absolute;inset:auto 0 0;max-height:38dvh;background:#181a21f5;z-index:12;box-shadow:0 -8px 20px #0008}
+ #annotationShell .annotation-footer{padding:4px;gap:4px}
+ #annotationShell .studio-range,#annotationShell .studio-jobs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;white-space:nowrap}
+ #annotationShell .studio-jobs button{flex:none}
+ #annotationShell .annotation-views{flex-wrap:nowrap;overflow-x:auto}
+ #annotationShell .annotation-views button{flex:none}
+ #annotationShell .annotation-header button{min-height:36px}
+ #annotationShell .studio-more[open]>div,#annotationShell .studio-diagnostics[open]>div{position:fixed;bottom:18dvh;left:5vw;right:5vw;width:90vw}
+}
