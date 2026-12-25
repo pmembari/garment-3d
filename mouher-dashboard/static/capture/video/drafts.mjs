@@ -33,7 +33,8 @@ export function restoreDraft(step){
   }catch{return false;}
 }
 export function bindDrafts(){
-  window.mouherHasDraft=step=>{try{return localStorage.getItem(key(step))!==null;}catch{return true;}};
+  window.mouherReadDraft=step=>{const raw=localStorage.getItem(key(step));if(!raw)return null;const draft=JSON.parse(raw);if(draft.baseRevision!==(captureState.records.get(step)?.temporal?.revision??null))throw Error("Draft revision conflict — previous annotation preserved");return draft;};
+  window.mouherHasDraft=step=>{try{return !!window.mouherReadDraft(step);}catch{return true;}};
   window.mouherStoreDraft=storeDraft;window.mouherClearDraft=clearDraft;window.mouherRestoreDraft=restoreDraft;
   window.addEventListener("pagehide",storeDraft);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)storeDraft();});

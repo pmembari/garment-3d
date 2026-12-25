@@ -60,7 +60,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
   const order=captureState.sourceOrder||steps.map(s=>s.id);
   const frames = steps.slice(start).filter(s => s.kind === "photo" && (!selected||selected.includes(s.id))).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   if (!frames.length) return;
-  if (captureState.editBlob && captureState.dirty) {status("Save guided annotations before reprocessing.");return;}
+  if(captureState.editBlob&&captureState.dirty){if(pipeline!=="initial"){status("Save guided annotations before adaptation.");return;}if(!window.mouherStoreDraft?.()){status("Cannot preserve current draft; inference cancelled.");return;}}
   if(pipeline==="adaptive"){
     if($("videoLearning").value==="zero"){status("Choose One-shot, Few-shot or Hybrid for adaptation.");return;}
     if(![...captureState.records.values()].some(r=>r.temporal?.keyframe)){status("No corrected keyframes found. Save & Apply a manual correction first.");return;}
@@ -73,6 +73,9 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
   stopRequested = false;
   captureState.inferenceStopping=false;
   const remaining=new Set(frames.map(s=>s.id));
+  const activeId=steps[captureState.index]?.id;
+  let completed=0,skipped=0;
+  failures.clear();
   resumeJob=null;
   const jobKey="mouherInference-"+captureState.session;
   const persistJob=()=>{try{localStorage.setItem(jobKey,JSON.stringify({session:captureState.session,ids:[...remaining],force,pipeline,keys}));}catch{}};
@@ -89,21 +92,23 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     for (const s of frames) {
       if (stopRequested) break;
       const existing=captureState.records.get(s.id);
-      if(start>0 && existing?.temporal?.keyframe) break;
-      if((existing?.temporal?.keyframe && (pipeline!=="initial"||!force)) || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();continue;}
-      if(window.mouherHasDraft?.(s.id)){failures.set(s.id,"Unsaved draft exists — open and save it before reprocessing");continue;}
+      if(start>0 && pipeline!=="initial" && existing?.temporal?.keyframe) break;
+      if((existing?.temporal?.keyframe && (pipeline!=="initial"||!force)) || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();skipped++;continue;}
+      if(pipeline!=="initial"&&window.mouherHasDraft?.(s.id)){failures.set(s.id,"Unsaved draft exists — open and save it before adaptation");continue;}
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
       $("studioStep").value = String(captureState.index);
       status("AI processing " + s.title);
       try {
-        await prepareFrame(s,{checkpoint,pipeline});
+        const draft=pipeline==="initial"?window.mouherReadDraft?.(s.id):null;
+        if(draft?.draft?.length)throw Error("Finish or cancel the unfinished polygon before inference");
+        await prepareFrame(s,{checkpoint,pipeline,draft});
         if(stopRequested)break;
-        await analyzeEdit({autoAccept:false});
+        await analyzeEdit({autoAccept:false,saveOnly:true});
         const p = captureState.pending;
         if(stopRequested){if(p?.attempt)await eco("discard",{session:captureState.session,attempt:p.attempt});captureState.pending=null;break;}
         if (!p?.attempt) throw Error("No usable analysis artifacts; review raw frame");
-        const auto = !existing?.temporal?.keyframe && pipeline !== "interpolate" && mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
+        const auto = !draft && !existing?.temporal?.keyframe && pipeline !== "interpolate" && mode !== "manual" && p.passed && !p.warnings.length && (captureState.temporal?.confidence ?? 1)>=0.75;
         const result = await eco("accept", {
           session:captureState.session, step:s.id, attempt:p.attempt,
           manualApproved:false, autoApproved:auto, deferReview:!auto,
@@ -111,6 +116,8 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
           annotationState:semanticEditor.export(), annotationRevision:captureState.annotationRevision
         });
         captureState.records.set(s.id,result.record);
+        if(draft)window.mouherClearDraft?.(s.id);
+        completed++;
         invalidateFrameCache();
         captureState.pending = null;
         remaining.delete(s.id);persistJob();
@@ -119,6 +126,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
         failures.set(s.id, e.message);
         if (captureState.pending?.attempt) {
           await eco("discard", {session:captureState.session, attempt:captureState.pending.attempt}).catch(()=>{});
+          captureState.pending=null;
         }
       }
       updateBatchControls();
@@ -133,13 +141,14 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     captureState.videoBatchRunning=false;
     $("videoTimelineStop").disabled=true;
     captureState.busy=false;
-    const index=steps.findIndex(s=>captureState.records.get(s.id)?.state==="review_pending");
+    const index=steps.findIndex(s=>s.id===activeId);
     if(!stopRequested && failures.size){const failed=steps.findIndex(s=>failures.has(s.id));if(failed>=0)captureState.index=failed;}
     else if(!stopRequested && index>=0) captureState.index=index;
     render(true);
     if(failures.size&&$("videoTimelineDiagnostics"))$("videoTimelineDiagnostics").parentElement.open=true;
     updateBatchControls();
     buttons();
-    status(stopRequested ? "Batch paused. Resume remaining frames when ready." : failures.size ? "Batch finished with "+failures.size+" errors. First: "+[...failures.values()][0] : "Batch finished. Export processed frames; review is optional.");
+    status((stopRequested?"Paused: ":"Finished: ")+completed+" / "+frames.length+" updated, "+skipped+" skipped, "+failures.size+" failed"+(failures.size?" — "+[...failures.entries()].map(([id,msg])=>id+": "+msg).join("; "):""));
+    if(!captureState.records.has(steps[captureState.index]?.id))window.mouherLoadCurrentVideoFrame?.();
   }
 }

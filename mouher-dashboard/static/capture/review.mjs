@@ -213,6 +213,7 @@ export async function reviewSaved(step) {
       };
       $("studioQualityList").append(b);
     }
+    if(format==="video"&&d.baseMask&&restored&&!captureState.reopenedBaseLabels)status("Saved AI base mask could not be decoded");
     $("studioQA").textContent = JSON.stringify(d.record.quality, null, 2);
     if(format==="video") for(const i of [captureState.index-1,captureState.index+1]){
       const s=steps[i];if(s && captureState.records.has(s.id))readFrame(captureState.session,s.id).catch(()=>{});

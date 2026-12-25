@@ -102,10 +102,11 @@ async function loadFrame() {
   finally{captureState.busy=false;buttons();}
 }
 
-async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial"}={}) {
+async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial",draft=null}={}) {
     const existing=captureState.records.get(s.id);
-    const savedManual=!rawOnly&&pipeline==="initial"&&existing?.temporal?.keyframe?await eco("review",{session:captureState.session,step:s.id}):null;
-    if(savedManual&&!savedManual.annotationState)throw Error("Saved manual annotations unavailable; previous record preserved");
+    const savedManual=!rawOnly&&pipeline==="initial"&&existing?await eco("review",{session:captureState.session,step:s.id}):null;
+    if(savedManual&&!savedManual.annotationState&&!draft?.state)throw Error("Saved manual annotations unavailable; previous record preserved");
+    const manualState=draft?.state||savedManual?.annotationState;
     clearPreview(!!captureState.editBlob);
     captureState.temporal=null;
     captureState.box=null;
@@ -141,16 +142,16 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
         await ensureAutomaticBase();
       }
       await checkpoint();
-      await fuseYolo(s.id,{preserveRegistry:!!savedManual});
+      await fuseYolo(s.id,{preserveRegistry:!!manualState});
       if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
         throw Error("Initial segmentation produced an empty mask"+(mobileError?": "+mobileError:" — adjust subject ROI or enable YOLO"));
-      if(savedManual){
+      if(manualState){
         const w=im.naturalWidth,h=im.naturalHeight;
-        const merged=mergeManualAnnotations(savedManual.annotationState,semanticEditor.export(),getBaseLabels(w,h));
+        const merged=mergeManualAnnotations(manualState,semanticEditor.export(),getBaseLabels(w,h));
         semanticEditor.importState(merged.state);
         captureState.reopenedBaseLabels={width:w,height:h,labels:merged.labels};
         captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.manualBase=false;captureState.selectedRegions=null;baseChanged();
-        captureState.temporal={keyframe:true};
+        captureState.temporal={keyframe:!!(existing?.temporal?.keyframe||draft)};
         drawPolygons();
       }
     }

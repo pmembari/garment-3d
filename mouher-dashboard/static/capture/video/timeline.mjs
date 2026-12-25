@@ -41,7 +41,7 @@ export function bindTimeline({run,save}){
     selected=new Set(steps.slice(a-1,b).map(s=>s.id));paint();};
   $("videoSelectAll").onclick=()=>{selected=new Set(steps.filter(s=>s.kind==="photo").map(s=>s.id));paint();};
   $("videoSelectNone").onclick=()=>{selected.clear();anchor=null;paint();};
-  function start(force,pipeline){sync();const ids=selected.size?[...selected]:pipeline==="initial"&&steps[captureState.index]?.kind==="photo"?[steps[captureState.index].id]:[];if(!ids.length){status("Select frames first");return;}run(ids,force,pipeline);}
+  function start(force,pipeline){sync();const ids=selected.size?[...selected]:pipeline==="initial"&&steps[captureState.index]?.kind==="photo"?[steps[captureState.index].id]:[];if(!ids.length){status("Select frames first");return;}status("Initial request: "+ids.length+" frame(s) — "+pipeline);run(ids,force,pipeline);}
   $("videoRunSelected").onclick=()=>start(true,"initial");$("videoRedoSelected").onclick=()=>start(true,"adaptive");$("videoResetSelected").onclick=()=>start(true,"initial");
   function interpolate(selectedOnly){
     sync();
