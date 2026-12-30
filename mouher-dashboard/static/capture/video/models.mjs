@@ -1,27 +1,40 @@
 import { $,token } from "../configuration.mjs";
+import { captureState } from "../state.mjs";
 import { status } from "../capture-ui.mjs";
+export async function localAI(){
+ const r=await fetch("/api/capture/local-ai",{headers:{"X-Control-Token":token}});
+ const d=await r.json();if(!r.ok)throw Error(d.error||"Runtime unavailable");return d;
+}
+export async function requireLocalEngine(config){
+ if(!["sam3","hybrid","yolo"].includes(config.engine))return;
+ const d=await localAI(),p=d.dependencies,w=d.weights;
+ if(d.job.state==="installing"||d.job.state==="restart-required")throw Error("Complete AI setup and restart dashboard first");
+ if(!p.torch)throw Error("PyTorch missing — Install AI models in Settings");
+ if(config.engine==="yolo"&&(!p.ultralytics||!w.yolo))throw Error("YOLO Small runtime or weights missing");
+ if(config.engine!=="yolo"&&(!p.transformers||!p.bitsandbytes||!p.accelerate||!w.sam3))throw Error("SAM 3 runtime or weights missing");
+ if(config.engine==="hybrid"&&!w.dino)throw Error("DINOv3 weights missing");
+}
 export function bindModelManager(){
-  let timer;
-  async function refresh(action=null){
-    try{
-      const options={headers:{"X-Control-Token":token}};
-      if(action){options.method="POST";options.headers["Content-Type"]="application/json";options.body=JSON.stringify(action);}
-      const r=await fetch("/api/capture/models",options),d=await r.json();
-      if(!r.ok)throw Error(d.error);
-      const root=$("videoModelsList");root.replaceChildren();
-      for(const model of d.models){
-        const row=document.createElement("div"),p=document.createElement("p");
-        p.textContent=model.id+" — "+(model.installed?"weights present":"not downloaded")+(model.missingDependencies.length?" · missing Python packages: "+model.missingDependencies.join(", "):"")+(model.job.state?" · "+model.job.state+" · "+Math.round((model.job.bytes||0)/1048576)+" MiB":"")+(model.job.error?" · "+model.job.error:"");
-        row.append(p);
-        const b=document.createElement("button");b.type="button";
-        const active=model.job.state==="downloading";b.textContent=active?"Stop download":"Download pretrained weights";
-        b.onclick=()=>{if(active)refresh({model:model.id,action:"stop"});else if(confirm("Download upstream model weights? Confirm you have reviewed the model license."))refresh({model:model.id,action:"download",licenseAccepted:true});};
-        row.append(b);root.append(row);
-      }
-      clearTimeout(timer);
-      if(d.models.some(m=>m.job.state==="downloading"))timer=setTimeout(refresh,1000);
-    }catch(e){status("Model manager: "+e.message);}
-  }
-  $("videoModelsRefresh").onclick=()=>refresh();
-  $("videoModelManager").ontoggle=()=>{if($("videoModelManager").open)refresh();};
+ let timer;
+ async function refresh(install=false){
+  try{
+   let d;
+   if(install){
+    const r=await fetch("/api/capture/local-ai",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({licenseAccepted:true})});d=await r.json();if(!r.ok)throw Error(d.error);
+   }else d=await localAI();
+   const root=$("videoModelsList");root.replaceChildren();
+   const add=text=>{const p=document.createElement("p");p.textContent=text;root.append(p);};
+   add(d.hardware.name+" · "+d.hardware.freeMiB+" MiB free VRAM · "+d.freeGiB+" GiB free disk");
+   for(const [key,name] of [["sam3","SAM 3 INT8"],["dino","DINOv3 Small"],["yolo","YOLO11s"]]){
+    const v=d.verified[key];add(name+" — "+(v?"Inference tested: "+v.seconds+"s · "+v.device+" · "+v.detected+" detections":d.weights[key]?"Weights present; inference not verified":"Weights missing"));
+   }
+   add("Missing dependencies: "+(Object.entries(d.dependencies).filter(([,v])=>!v).map(([k])=>k).join(", ")||"none"));
+   if(d.job.state)add(d.job.state+" · "+(d.job.stage||"")+" "+(d.job.error||""));
+   $("videoModelsInstall").disabled=d.job.state==="installing";
+   clearTimeout(timer);if(d.job.state==="installing")timer=setTimeout(()=>refresh(),1500);
+  }catch(e){status(e.message);}
+ }
+ $("videoModelsInstall").onclick=()=>{if(confirm("Install local AI packages and pretrained weights? Review SAM/DINO and YOLO licenses first. Gated downloads need your Hugging Face login. No dataset files are modified."))refresh(true);};
+ $("videoModelsRefresh").onclick=()=>refresh();
+ $("videoModelManager").ontoggle=()=>{if($("videoModelManager").open)refresh();};
 }

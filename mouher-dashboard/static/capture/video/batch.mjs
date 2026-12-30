@@ -1,3 +1,4 @@
+import { requireLocalEngine } from "./models.mjs";
 import { engineSettings } from "./engine-settings.mjs";
 import { $, steps } from "../configuration.mjs";
 import { captureState, semanticEditor } from "../state.mjs";
@@ -70,6 +71,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
   if(pipeline==="interpolate" && frames.some(s=>!captureState.records.has(s.id))){status("Run initial segmentation on missing frames before interpolation.");return;}
   try{engineConfig=engineConfig||engineSettings();}catch(e){status(e.message);return;}
   if(["initial","guided"].includes(pipeline)&&engineConfig.engine==="hybrid"&&(!keys?.length||pipeline!=="guided")){status("SAM + DINO requires guided processing and selected saved references");return;}
+  if(["initial","guided"].includes(pipeline)){try{await requireLocalEngine(engineConfig);}catch(e){status(e.message);return;}}
   const options=refinementOptions();
   const mode = $("videoApproval").value;
   captureState.learningReference=steps[captureState.index]?.id;
@@ -130,6 +132,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       } catch (e) {
         if(stopRequested)break;
         failures.set(s.id, e.message);
+        if(["sam3","hybrid","yolo"].includes(engineConfig.engine)&&completed===0){stopRequested=true;}
         if (captureState.pending?.attempt) {
           await eco("discard", {session:captureState.session, attempt:captureState.pending.attempt}).catch(()=>{});
           captureState.pending=null;

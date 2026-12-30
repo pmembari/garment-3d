@@ -15,7 +15,7 @@ def _encoder(path):
     from transformers import AutoModel, AutoImageProcessor
     processor=AutoImageProcessor.from_pretrained(path,local_files_only=True)
     model=AutoModel.from_pretrained(path,local_files_only=True,use_safetensors=True).eval()
-    device="cuda" if torch.cuda.is_available() else "cpu"
+    device="cpu"  # Reserve limited GPU memory for SAM
     return processor,model.to(device),device
 
 
@@ -33,7 +33,7 @@ def features(image, deep=False):
     local/=np.maximum(np.linalg.norm(local,axis=2,keepdims=True),1e-6)
     if deep:
         import torch
-        path=os.environ.get("MOUHER_DINO3_DIR") or os.environ.get("MOUHER_DINO_DIR",os.path.expanduser("~/.cache/mouher/dinov2"))
+        path=os.environ.get("MOUHER_DINO3_DIR",os.path.expanduser("~/.cache/mouher/dinov3"))
         if not path or not os.path.isdir(path):
             raise ValueError("Set MOUHER_DINO_DIR to a local DINOv2 model directory")
         processor,model,device=_encoder(path)

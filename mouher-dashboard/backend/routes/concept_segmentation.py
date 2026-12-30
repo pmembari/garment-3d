@@ -2,6 +2,8 @@
 import base64
 import json
 import os
+import time
+from backend.routes.local_ai_runtime import sam_path, mark_verified
 from functools import lru_cache
 from threading import Lock
 import cv2
@@ -14,12 +16,18 @@ LOCK = Lock()
 def model():
     import torch
     from transformers import Sam3Model, Sam3Processor
-    path = os.environ.get("MOUHER_SAM3_DIR")
+    path = str(sam_path())
     if not path or not os.path.isdir(path):
         raise ValueError("Install compatible SAM 3 weights locally and set MOUHER_SAM3_DIR")
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    return (Sam3Model.from_pretrained(path, local_files_only=True).to(device).eval(),
-            Sam3Processor.from_pretrained(path, local_files_only=True), device)
+    if device == "cuda":
+        from transformers import BitsAndBytesConfig
+        net = Sam3Model.from_pretrained(path, local_files_only=True,
+            quantization_config=BitsAndBytesConfig(load_in_8bit=True),
+            device_map={"": 0}).eval()
+    else:
+        raise ValueError("This local SAM profile requires CUDA; no silent CPU fallback")
+    return net, Sam3Processor.from_pretrained(path, local_files_only=True), device
 
 def detect(image, classes, threshold):
     import torch
@@ -70,10 +78,13 @@ def register_concepts(app, eco_path):
             if image is None:
                 raise ValueError("Frame unavailable")
             with LOCK:
+                started = time.monotonic()
                 labels, found = detect(image, classes, threshold)
+                seconds = time.monotonic() - started
+                mark_verified("sam3", seconds, model()[2], len(found))
             ok, png = cv2.imencode(".png", labels)
             if not ok:
                 raise ValueError("Mask encoding failed")
-            return jsonify(mask=base64.b64encode(png.tobytes()).decode("ascii"), found=found)
+            return jsonify(mask=base64.b64encode(png.tobytes()).decode("ascii"), found=found, seconds=seconds, device=model()[2], pixels=int(np.count_nonzero(labels)))
         except Exception as exc:
             return jsonify(error="SAM 3: " + str(exc)), 400

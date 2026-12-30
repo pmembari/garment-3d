@@ -4,7 +4,7 @@ const engines=["human","selfie","grabcut","yolo","sam3","hybrid"];
 export function engineSettings(){
  const engine=$("conceptEngine").value;
  if(!engines.includes(engine))throw Error("Select a supported segmentation engine");
- return {engine,labels:$("conceptLabels").value,confidence:Number($("conceptConfidence").value),roiPadding:Number($("roiPadding").value),yoloSize:$("videoYoloSize").value,yoloConfidence:Number($("videoYoloConfidence").value),yoloDevice:$("videoYoloDevice").value};
+ return {engine,labels:$("conceptLabels").value,confidence:Number($("conceptConfidence").value),roiPadding:Number($("roiPadding").value),yoloSize:"s",yoloConfidence:Number($("videoYoloConfidence").value),yoloDevice:"auto"};
 }
 export function bindEngineSettings(){
  const ids=["conceptEngine","conceptLabels","conceptConfidence","roiPadding","videoYoloSize","videoYoloConfidence","videoYoloDevice"];

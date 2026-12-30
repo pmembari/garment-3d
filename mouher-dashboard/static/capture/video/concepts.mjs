@@ -17,5 +17,5 @@ export async function runConcepts(step,manualState,config){
  const data=await response.json();if(!response.ok)throw Error(data.error);
  captureState.reopenedBaseLabels=await decodeLabelMask(data.mask);
  captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.selectedRegions=null;captureState.manualBase=false;baseChanged();
- $("videoEngineStatus").textContent="SAM 3 detected: "+(data.found.join(", ")||"none");
+ $("videoEngineStatus").textContent="SAM 3 · "+data.device+" · "+data.seconds.toFixed(2)+"s · "+data.pixels+" mask pixels · "+(data.found.join(", ")||"no detections");
 }
