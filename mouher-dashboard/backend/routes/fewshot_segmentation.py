@@ -22,7 +22,7 @@ def register_fewshot(app,eco_path):
                 step=d.get("step")
                 if step not in rank: raise ValueError("Unknown frame")
                 mode=d.get("mode")
-                if mode not in ("one","few","hybrid","interpolate"): raise ValueError("Invalid learning mode")
+                if mode not in ("one","few","hybrid","interpolate","appearance"): raise ValueError("Invalid learning mode")
                 maximum=int(d.get("samples",5))
                 similarity=float(d.get("similarity",.8))
                 edge=int(d.get("edge",8))
@@ -75,6 +75,11 @@ def register_fewshot(app,eco_path):
                     if delta is not None:corrections.append((source,delta,row["step"]))
                     used.append({"step":row["step"],"revision":row["temporal"].get("revision",0)})
                 if not refs:return jsonify(references=[],classes=[])
+                if mode=="appearance":
+                    out,coverage=match(current,fresh,refs,similarity,edge,deep=True)
+                    ok,png=cv2.imencode(".png",out)
+                    if not ok:raise ValueError("Cannot encode mask")
+                    return jsonify(mask=base64.b64encode(png.tobytes()).decode("ascii"),classes=list(classes.values()),references=used,coverage=coverage,changedPixels=int(np.count_nonzero(out!=fresh)),correctionPixels=0,warnings=[])
                 # Local corrections only: never replace unrelated semantic pixels.
                 out=fresh.copy();coverage=0.0
                 if not corrections:raise ValueError("No saved manual correction delta; save a corrected reference with its base mask first")

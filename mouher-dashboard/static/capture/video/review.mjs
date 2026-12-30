@@ -13,6 +13,7 @@ import { baseChanged } from "../editor-state.mjs";
 import { semanticEditor } from "../state.mjs";
 import { bindModelManager } from "./models.mjs";
 import { learnFromKeyframes } from "./fewshot.mjs";
+import { runConcepts } from "./concepts.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
 import { trackFromPrevious } from "./temporal.mjs";
@@ -158,6 +159,7 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
       await learnFromKeyframes(s.id,pipeline==="interpolate"?"interpolate":null);
     }else{
       let mobileError=null;
+      if($("conceptEngine").value==="sam3"){await runConcepts(s.id,manualState);}else{
       try{await runMobile();}catch(e){mobileError=e.message;}
       await checkpoint();
       if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0)){
@@ -166,9 +168,10 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
       }
       await checkpoint();
       await fuseYolo(s.id,{preserveRegistry:!!manualState});
+      }
       if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
         throw Error("Initial segmentation produced an empty mask"+(mobileError?": "+mobileError:" — adjust subject ROI or enable YOLO"));
-      if(pipeline==="guided"&&!existing?.temporal?.keyframe){await learnFromKeyframes(s.id,"hybrid");}
+      if(pipeline==="guided"&&!existing?.temporal?.keyframe){await learnFromKeyframes(s.id,$("conceptEngine").value==="sam3"&&$("conceptAppearance").checked?"appearance":"hybrid");}
       if(manualState){
         const w=im.naturalWidth,h=im.naturalHeight;
         const merged=mergeManualAnnotations(manualState,semanticEditor.export(),getBaseLabels(w,h));

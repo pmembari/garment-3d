@@ -168,7 +168,7 @@
                       light edits)</p>
                   </details>
                   <details class="annotation-panel">
-                    <summary>AI Segmentation</summary><label>Model <select id="mobileModel">
+                    <summary>AI Segmentation</summary><label>Video engine <select id="conceptEngine"><option value="legacy">Existing lightweight engine</option><option value="sam3">SAM 3 (local Transformers weights)</option></select></label><label>Target class names (comma separated)<input id="conceptLabels" value="hair, face, eyeglasses, clothing, chair"></label><label><input id="conceptAppearance" type="checkbox"> Use local DINO appearance matching with references (experimental)</label><label>Concept confidence <input id="conceptConfidence" type="number" min="0.1" max="0.95" step="0.05" value="0.5"></label><p>New labels default to Context. Set their role in Labels. SAM 3 requires locally installed compatible weights.</p><label>Model <select id="mobileModel">
                         <option value="auto">Auto (human scans)</option>
                         <option value="human">MediaPipe semantic human</option>
                         <option value="selfie">MediaPipe lightweight person</option>

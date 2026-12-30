@@ -106,6 +106,8 @@ def register(app, eco_path):
     register_fewshot(app, eco_path)
     from backend.routes.segmentation_models import register_models
     register_models(app)
+    from backend.routes.concept_segmentation import register_concepts
+    register_concepts(app, eco_path)
 
     @app.post("/api/capture/video/upload")
     def video_upload():
