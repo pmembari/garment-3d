@@ -37,21 +37,41 @@ async function post(endpoint, data, multipart=false) {
 }
 
 function samplingValue() {
+  const mode=$("videoSampleFps").value;
+  if(mode==="native")return mode;
+  if(["stride","target","interval"].includes(mode)){
+    const n=Number($("videoSamplingParameter").value);
+    if(!Number.isFinite(n)||n<=0||(mode!=="interval"&&!Number.isInteger(n))||(mode==="target"&&n>999)||(mode==="stride"&&n>100000)||(mode==="interval"&&(n<1/240||n>3600)))throw Error("Invalid sampling parameter");
+    return mode+":"+n;
+  }
   const value = Number($("videoSampleFps").value === "custom" ? $("videoCustomFps").value : $("videoSampleFps").value);
-  if (!Number.isFinite(value) || value < 0.1 || value > 60) throw Error("Sampling FPS must be between 0.1 and 60.");
+  if (!Number.isFinite(value) || value < 0.1 || value > 240) throw Error("Sampling FPS must be between 0.1 and 240.");
   return value;
 }
 
+function updateSamplingEstimate(){
+  const m=captureState.videoManifest;
+  const out=$("videoSamplingEstimate");
+  if(!m?.decodedFrames){out.textContent="Source rate and frame count detected during decoding.";return;}
+  try{const spec=samplingValue(),[mode,p]=String(spec).split(":"),duration=m.durationSeconds||m.decodedFrames/m.sourceFps;
+    const n=mode==="native"?m.decodedFrames:mode==="stride"?Math.ceil(m.decodedFrames/Number(p)):mode==="target"?Math.min(m.decodedFrames,Number(p)):Math.min(m.decodedFrames,Math.ceil(duration*(mode==="interval"?1/Number(p):Number(spec))));
+    out.textContent=m.sourceFps.toFixed(2)+" source FPS · "+m.decodedFrames+" source frames · approx. "+n+" sampled"+(n>999?" — exceeds 999 frame limit":"");
+  }catch(e){out.textContent=e.message;}
+}
 function applyManifest(manifest) {
   if (manifest.frames.length) {
     const value = String(manifest.requestedSamplingFps ?? manifest.effectiveSamplingFps);
     const select = $("videoSampleFps");
     select.value = [...select.options].some(o => o.value === value) ? value : "custom";
     $("videoCustomFps").value = value;
+    const spec=manifest.samplingSpec;
+    if(typeof spec==="string"){const [mode,n]=spec.split(":");select.value=mode;if(n)$("videoSamplingParameter").value=n;}
     $("videoCustomWrap").hidden = select.value !== "custom";
+    $("videoSamplingParameterWrap").hidden=!["stride","target","interval"].includes(select.value);
   }
   captureState.sourceOrder=manifest.frames.slice().sort((a,b)=>a.sourceIndex-b.sourceIndex).map(f=>f.step);
   captureState.videoManifest=manifest;
+  updateSamplingEstimate();
   const active=(manifest.timelineOrder||captureState.sourceOrder).map(id=>manifest.frames.find(f=>f.step===id)).filter(Boolean);
   steps.splice(0,steps.length,...(active.length ? active.map((f,i)=>({
     id:f.step, kind:"photo", group:"static_subject", title:"Frame "+(i+1)+" · "+f.timestamp.toFixed(3)+" s",
@@ -169,7 +189,7 @@ async function resample() {
   let sampling;
   try { sampling=samplingValue(); } catch(e) { $("videoStatus").textContent=e.message; return; }
   const oldSession=captureState.session;
-  if(!confirm("Create a new session at "+sampling+" FPS? Existing frames, masks and exports remain in "+oldSession+". Unsaved editor changes will not be transferred."))return;
+  if(!confirm("Create a new session at "+sampling+"? Existing frames, masks and exports remain in "+oldSession+". Unsaved editor changes will not be transferred."))return;
   captureState.busy=true;
   close();
   buttons();
@@ -214,7 +234,8 @@ export function bindVideoReview() {
   bindUnified();
   bindDrafts();
   const receive = (blob,name) => openEditor(blob,name);
-  $("videoSampleFps").onchange=()=>{$("videoCustomWrap").hidden=$("videoSampleFps").value!=="custom";};
+  $("videoSampleFps").onchange=()=>{const mode=$("videoSampleFps").value;$("videoCustomWrap").hidden=mode!=="custom";$("videoSamplingParameterWrap").hidden=!["stride","target","interval"].includes(mode);$("videoSamplingParameter").value=mode==="target"?200:mode==="interval"?0.2:3;updateSamplingEstimate();};
+  $("videoSamplingParameter").oninput=updateSamplingEstimate;$("videoCustomFps").oninput=updateSamplingEstimate;
   $("videoResample").onclick=resample;
 
   window.mouherRestoreVideo=async()=>applyManifest(await (await post("session",{session:captureState.session})).json());

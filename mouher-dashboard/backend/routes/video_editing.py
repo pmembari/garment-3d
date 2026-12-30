@@ -76,7 +76,7 @@ def render_video(source, destination, project):
         output="[out]"
     proc=subprocess.run(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-i",str(source),
         "-filter_complex",";".join(graph),"-map",output,"-an","-c:v","libx264","-crf","17",
-        "-preset","fast","-pix_fmt","yuv420p","-movflags","+faststart",str(destination)],
+        "-preset","fast","-fps_mode","passthrough","-pix_fmt","yuv420p","-movflags","+faststart",str(destination)],
         capture_output=True,text=True,timeout=900)
     if proc.returncode:
         raise ValueError("Video render failed: "+proc.stderr[-1200:])
