@@ -162,7 +162,9 @@ def register(app, eco_path):
                     manifest["editProject"] = edited
                 (staging / "manifest.json").write_text(json.dumps(manifest, indent=2))
                 staging.rename(new_root / "video")
-            return jsonify(session=session, manifest=manifest)
+            from backend.capture.resample_reuse import reuse_records
+            reused = reuse_records(source_root, new_root, old, manifest)
+            return jsonify(session=session, manifest=manifest, reused=reused)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             if destination is not None:
                 shutil.rmtree(destination, ignore_errors=True)

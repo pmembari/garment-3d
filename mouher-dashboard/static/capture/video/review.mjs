@@ -189,7 +189,7 @@ async function resample() {
   let sampling;
   try { sampling=samplingValue(); } catch(e) { $("videoStatus").textContent=e.message; return; }
   const oldSession=captureState.session;
-  if(!confirm("Create a new session at "+sampling+"? Existing frames, masks and exports remain in "+oldSession+". Unsaved editor changes will not be transferred."))return;
+  if(!confirm("Create a new session at "+sampling+"? Existing frames, masks and exports remain in "+oldSession+". Exact matching saved independent masks and keyframes are copied; other frames remain in the original project. Unsaved editor changes will not be transferred."))return;
   captureState.busy=true;
   close();
   buttons();
@@ -200,7 +200,8 @@ async function resample() {
     const result=await (await post("resample",{session:oldSession,sampling})).json();
     localStorage.setItem("mouherGeometrySession-"+configKey,result.session);
     captureState.session=result.session;
-    captureState.records.clear();
+    const saved=await eco("session",{session:result.session});
+    captureState.records=new Map(saved.records.map(r=>[r.step,r]));
     applyManifest(result.manifest);
     render();
     $("videoPreviousSession").textContent="Previous session preserved: "+oldSession+" · Current: "+result.session;
