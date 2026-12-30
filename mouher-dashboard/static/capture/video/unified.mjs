@@ -4,6 +4,7 @@ import { status,buttons,clearPreview,eco,render } from "../capture-ui.mjs";
 import { close } from "../camera-lifecycle.mjs";
 import { invalidateFrameCache } from "../review.mjs";
 import { releaseClip } from "./editor.mjs";
+import { bindWorkspaceMenus } from "./workspace-menus.mjs";
 import { updateAnnotationSteps } from "../editor-controls.mjs";
 
 // The same camera, recording and trim controls are reparented once.
@@ -53,6 +54,7 @@ export function bindUnified(){
   $("unifiedDiscard").onclick=()=>{if(locked())return;if(captureState.videoEditorOpen){if(confirm("Discard this unsampled clip and its edits?")){releaseClip();status("Unsampled clip discarded");}}else if(captureState.dirty||captureState.pending){if(confirm("Discard unsaved frame edits?"))$("studioDiscard").click();}else status("No unsaved edits.");};
   $("unifiedProjects").onclick=async()=>{remember();const list=$("unifiedProjectList");list.hidden=!list.hidden;if(list.hidden)return;shell.classList.remove("hide-inspector");list.replaceChildren();let available;try{available=(await eco("projects",{})).projects;}catch(e){list.textContent=e.message;return;}for(const p of available){const button=document.createElement("button");button.type="button";button.textContent=p.frames+" frames · "+new Date(p.modified*1000).toISOString().slice(0,10)+" · "+p.id.slice(0,8);button.onclick=()=>switchProject(p.id);list.append(button);}if(!list.children.length)list.textContent="No saved video projects found on disk.";};
   $("unifiedTimeline").onclick=()=>{const collapsed=shell.classList.toggle("timeline-collapsed");$("unifiedTimeline").setAttribute("aria-expanded",String(!collapsed));};
+  bindWorkspaceMenus(shell);
   const config=$("studioConfigPanel");settings.prepend(config);config.hidden=false;
   $("studioStart").hidden=true;$("studioConfigure").hidden=false;$("studioConfigure").textContent="Apply capture configuration";
   if(matchMedia("(max-width:760px)").matches)shell.classList.add("hide-inspector");

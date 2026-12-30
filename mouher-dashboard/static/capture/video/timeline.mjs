@@ -3,7 +3,7 @@ import { captureState } from "../state.mjs";
 import { status } from "../capture-ui.mjs";
 let selected=new Set(),anchor=null,session=null,referenceKeys=[];
 function sync(){
-  if(session!==captureState.session){selected.clear();anchor=null;referenceKeys=[];session=captureState.session;try{selected=new Set(JSON.parse(localStorage.getItem("mouherSelection-"+session)||"[]"));}catch{}}
+  if(session!==captureState.session){selected.clear();anchor=null;referenceKeys=[];session=captureState.session;try{selected=new Set(JSON.parse(localStorage.getItem("mouherSelection-"+session)||"[]"));referenceKeys=JSON.parse(localStorage.getItem("mouherReferences-"+session)||"[]");if(!Array.isArray(referenceKeys))referenceKeys=[];}catch{}}
   const ids=new Set(steps.map(s=>s.id));selected=new Set([...selected].filter(id=>ids.has(id)));
 }
 export function bindTimeline({run,save}){
@@ -27,7 +27,7 @@ export function bindTimeline({run,save}){
   const paint=()=>{sync();try{localStorage.setItem("mouherSelection-"+session,JSON.stringify([...selected]));}catch{}for(const b of $("annotationFilmstrip").querySelectorAll("[data-frame-id]")){
     const on=selected.has(b.dataset.frameId);b.style.outline=on?"2px solid #a78bfa":"";b.setAttribute("aria-pressed",String(on));
     const record=captureState.records.get(b.dataset.frameId);b.style.boxShadow=record?.temporal?.keyframe?"inset 0 -4px #eab308":record?.temporal?.learningMode==="interpolate"&&!record.temporal.stale?"inset 0 -4px #22c55e":"";
-  }$("videoSelectionStatus").textContent=selected.size+" selected";};
+  }$("videoSelectionStatus").textContent=selected.size+" selected";$("smartReferenceStatus").textContent=referenceKeys.filter(id=>captureState.records.get(id)?.temporal?.keyframe&&!captureState.records.get(id)?.temporal?.stale).length+" reference keys";};
   window.mouherPaintSelection=paint;
   window.mouherSelectFrame=(e,i)=>{
     if(!$("videoSelectMode").checked&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey)return false;
@@ -41,7 +41,8 @@ export function bindTimeline({run,save}){
     selected=new Set(steps.slice(a-1,b).map(s=>s.id));paint();};
   $("videoSelectAll").onclick=()=>{selected=new Set(steps.filter(s=>s.kind==="photo").map(s=>s.id));paint();};
   $("videoSelectNone").onclick=()=>{selected.clear();anchor=null;paint();};
-  $("smartReferences").onclick=()=>{sync();referenceKeys=[...selected].filter(id=>captureState.records.get(id)?.temporal?.keyframe&&!captureState.records.get(id)?.temporal?.stale);$("smartReferenceStatus").textContent=referenceKeys.length+" reference keys";status(referenceKeys.length?"Reference keys stored; now select target frames":"Select saved manual keyframes first");};
+  $("smartReferences").onclick=()=>{sync();referenceKeys=[...selected].filter(id=>captureState.records.get(id)?.temporal?.keyframe&&!captureState.records.get(id)?.temporal?.stale);try{localStorage.setItem("mouherReferences-"+session,JSON.stringify(referenceKeys));}catch{}$("smartReferenceStatus").textContent=referenceKeys.length+" reference keys";status(referenceKeys.length?"Reference keys stored; now select target frames":"Select saved manual keyframes first");};
+  $("suggestReferenceKeys").onclick=()=>{sync();const frames=steps.filter(s=>s.kind==="photo");const count=Math.min(frames.length,Number($("referenceCount").value));if(!count)return;selected=new Set(Array.from({length:count},(_,i)=>frames[Math.round(i*(frames.length-1)/Math.max(1,count-1))].id));paint();status("Suggested evenly spaced frames; correct and save each before setting references. Angles are not measured.");};
   $("smartRun").onclick=()=>{sync();if(captureState.busy)return;const pipeline=$("smartStrategy").value;
     const ids=selected.size?[...selected]:steps[captureState.index]?.kind==="photo"?[steps[captureState.index].id]:[];
     const keys=referenceKeys.filter(id=>captureState.records.get(id)?.temporal?.keyframe&&!captureState.records.get(id)?.temporal?.stale);
