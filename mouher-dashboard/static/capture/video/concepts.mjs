@@ -2,8 +2,8 @@ import { $,token } from "../configuration.mjs";
 import { captureState,semanticEditor } from "../state.mjs";
 import { decodeLabelMask } from "../automatic-base.mjs";
 import { baseChanged } from "../editor-state.mjs";
-export async function runConcepts(step,manualState){
- const names=$("conceptLabels").value.split(",").map(x=>x.trim()).filter(Boolean);
+export async function runConcepts(step,manualState,config){
+ const names=config.labels.split(",").map(x=>x.trim()).filter(Boolean);
  if(!names.length)throw Error("Enter target class names");
  if(manualState)semanticEditor.importState({...manualState,annotations:[],objects:[]});
  const classes=[];
@@ -13,9 +13,9 @@ export async function runConcepts(step,manualState){
   if(!c)throw Error("Unable to create class "+name);
   classes.push({id:c.id,name:c.name});
  }
- const response=await fetch("/api/capture/video/concepts",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({session:captureState.session,step,classes,threshold:Number($("conceptConfidence").value)})});
+ const response=await fetch("/api/capture/video/concepts",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({session:captureState.session,step,classes,threshold:config.confidence})});
  const data=await response.json();if(!response.ok)throw Error(data.error);
  captureState.reopenedBaseLabels=await decodeLabelMask(data.mask);
  captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.selectedRegions=null;captureState.manualBase=false;baseChanged();
- $("mobileStatus").textContent="SAM 3 detected: "+(data.found.join(", ")||"none");
+ $("videoEngineStatus").textContent="SAM 3 detected: "+(data.found.join(", ")||"none");
 }

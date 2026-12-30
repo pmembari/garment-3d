@@ -81,6 +81,7 @@ export function bindUnified(){
   }
   $("projectCheck").onclick=async()=>{try{const d=await eco("diagnostics",{session:captureState.session});$("projectDiagnostic").textContent=d.path+" · "+d.saved+" saved / "+d.frames+" frames · "+(d.exists?"Found":"Missing");if(!d.exists){$("unifiedProjectList").hidden=true;$("unifiedProjects").click();}else status("Session verified on disk");}catch(e){$("projectDiagnostic").textContent=e.message;}};
   window.mouherUnifiedMedia=()=>{
+    window.mouherSyncEngine?.();
     $("projectIdentity").textContent=$("captureBuild").textContent.split(" · ")[0]+" · "+(captureState.session||"Session pending");
     shell.hidden=false;shell.classList.add("annotation-expanded");
     const busy=locked();for(const id of ["unifiedNew","unifiedClose","unifiedImport","unifiedProjects","unifiedDiscard"])$(id).disabled=busy;

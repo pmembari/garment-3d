@@ -1,3 +1,4 @@
+import { engineSettings } from "./engine-settings.mjs";
 import { $, steps } from "../configuration.mjs";
 import { captureState, semanticEditor } from "../state.mjs";
 import { buttons, clearPreview, eco, render, status } from "../capture-ui.mjs";
@@ -44,7 +45,7 @@ export function bindBatch(prepareFrame) {
     let job=resumeJob?.session===captureState.session?resumeJob:null;
     if(!job){try{job=JSON.parse(localStorage.getItem("mouherInference-"+captureState.session)||"null");}catch{}}
     if(job&&!job.ids?.length)job=null;
-    return job?processBatch(prepareFrame,0,job.ids,job.force,job.pipeline,job.keys):processBatch(prepareFrame);
+    return job?processBatch(prepareFrame,0,job.ids,job.force,job.pipeline,job.keys,job.engineConfig):processBatch(prepareFrame);
   };
   $("videoTimelineStop").onclick = () => $("videoBatchStop").click();
   $("videoBatchStop").onclick = () => {
@@ -56,7 +57,7 @@ export function bindBatch(prepareFrame) {
   };
 }
 
-export async function processBatch(prepareFrame, start=0, selected=null, force=false, pipeline="initial", keys=null) {
+export async function processBatch(prepareFrame, start=0, selected=null, force=false, pipeline="initial", keys=null, engineConfig=null) {
   if (captureState.busy || captureState.rec?.state === "recording" || !captureState.db) return;
   const order=captureState.sourceOrder||steps.map(s=>s.id);
   const frames = steps.slice(start).filter(s => s.kind === "photo" && (!selected||selected.includes(s.id))).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
@@ -67,6 +68,8 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     if(![...captureState.records.values()].some(r=>r.temporal?.keyframe)){status("No corrected keyframes found. Save & Apply a manual correction first.");return;}
   }
   if(pipeline==="interpolate" && frames.some(s=>!captureState.records.has(s.id))){status("Run initial segmentation on missing frames before interpolation.");return;}
+  try{engineConfig=engineConfig||engineSettings();}catch(e){status(e.message);return;}
+  if(["initial","guided"].includes(pipeline)&&engineConfig.engine==="hybrid"&&(!keys?.length||pipeline!=="guided")){status("SAM + DINO requires guided processing and selected saved references");return;}
   const options=refinementOptions();
   const mode = $("videoApproval").value;
   captureState.learningReference=steps[captureState.index]?.id;
@@ -80,7 +83,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
   failures.clear();
   resumeJob=null;
   const jobKey="mouherInference-"+captureState.session;
-  const persistJob=()=>{try{localStorage.setItem(jobKey,JSON.stringify({session:captureState.session,ids:[...remaining],force,pipeline,keys}));}catch{}};
+  const persistJob=()=>{try{localStorage.setItem(jobKey,JSON.stringify({session:captureState.session,ids:[...remaining],force,pipeline,keys,engineConfig}));}catch{}};
   persistJob();
   captureState.videoBatchRunning = true;
   $("videoTimelineStop").disabled=false;
@@ -95,7 +98,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       if (stopRequested) break;
       const existing=captureState.records.get(s.id);
       if(start>0 && pipeline!=="initial" && existing?.temporal?.keyframe) break;
-      if((existing?.temporal?.keyframe && (!["initial","guided","refine"].includes(pipeline)||!force)) || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();skipped++;continue;}
+      if(existing?.temporal?.keyframe || (existing && !existing.temporal?.stale && !force)){remaining.delete(s.id);persistJob();skipped++;continue;}
       if(!["initial","guided"].includes(pipeline)&&window.mouherHasDraft?.(s.id)){failures.set(s.id,"Unsaved draft exists — open and save it before adaptation");continue;}
       failures.delete(s.id);
       captureState.index = steps.indexOf(s);
@@ -104,7 +107,8 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
       try {
         const draft=["initial","guided"].includes(pipeline)?window.mouherReadDraft?.(s.id):null;
         if(draft?.draft?.length)throw Error("Finish or cancel the unfinished polygon before inference");
-        await prepareFrame(s,{checkpoint,pipeline,draft,refineOptions:options});
+        await prepareFrame(s,{checkpoint,pipeline,draft,refineOptions:options,engineConfig});
+        if(["initial","guided"].includes(pipeline))captureState.temporal={...captureState.temporal,segmentationEngine:engineConfig.engine,segmentationSettings:engineConfig};
         if(stopRequested)break;
         await analyzeEdit({autoAccept:false,saveOnly:true});
         const p = captureState.pending;
@@ -136,7 +140,7 @@ export async function processBatch(prepareFrame, start=0, selected=null, force=f
     }
   } catch(e) { status(e.message); }
   finally {
-    if(stopRequested){resumeJob={session:captureState.session,ids:[...remaining],force,pipeline,keys};persistJob();}
+    if(stopRequested){resumeJob={session:captureState.session,ids:[...remaining],force,pipeline,keys,engineConfig};persistJob();}
     else{try{localStorage.removeItem(jobKey);}catch{}}
     captureState.learningKeys=null;
     captureState.inferenceStopping=false;

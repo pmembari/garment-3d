@@ -42,13 +42,13 @@ export function toggleMobile(k) {
   requestRender();
 }
 
-export async function runMobile() {
+export async function runMobile(options={}) {
   if (captureState.sourceBlob) {
     await ensureLightRendered();
     if (captureState.lightRenderedSeq !== captureState.lightEditSeq)
       throw Error("Light preview could not be updated");
   }
-  const choice = $("mobileModel").value,
+  const choice = options.choice ?? $("mobileModel").value,
     t = subject.value;
   const model =
     choice === "auto"
@@ -73,7 +73,7 @@ export async function runMobile() {
   $("mobileStatus").textContent =
     "Loading " + model + " model in this browser…";
   const guide = captureState.box || [0.06, 0.06, 0.88, 0.88],
-    padding = Number($("roiPadding").value) / 100;
+    padding = Number(options.padding ?? $("roiPadding").value) / 100;
   const cacheKey = JSON.stringify([model, guide, padding]);
   captureState.mobileResult =
     captureState.mobileCache.get(cacheKey) ||

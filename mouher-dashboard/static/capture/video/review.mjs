@@ -13,6 +13,7 @@ import { baseChanged } from "../editor-state.mjs";
 import { semanticEditor } from "../state.mjs";
 import { bindModelManager } from "./models.mjs";
 import { learnFromKeyframes } from "./fewshot.mjs";
+import { bindEngineSettings } from "./engine-settings.mjs";
 import { runConcepts } from "./concepts.mjs";
 import { fuseYolo } from "./yolo.mjs";
 import { bindTimeline } from "./timeline.mjs";
@@ -125,7 +126,7 @@ async function loadFrame() {
   finally{captureState.busy=false;buttons();}
 }
 
-async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial",draft=null,refineOptions=null}={}) {
+async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial",draft=null,refineOptions=null,engineConfig=null}={}) {
     const existing=captureState.records.get(s.id);
     const savedManual=!rawOnly&&["initial","guided"].includes(pipeline)&&existing?await eco("review",{session:captureState.session,step:s.id}):null;
     if(savedManual&&!savedManual.annotationState&&!draft?.state)throw Error("Saved manual annotations unavailable; previous record preserved");
@@ -158,20 +159,21 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
       // Apply corrected-reference matching first; unrelated previous-frame flow must not block it.
       await learnFromKeyframes(s.id,pipeline==="interpolate"?"interpolate":null);
     }else{
-      let mobileError=null;
-      if($("conceptEngine").value==="sam3"){await runConcepts(s.id,manualState);}else{
-      try{await runMobile();}catch(e){mobileError=e.message;}
-      await checkpoint();
-      if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0)){
-        captureState.mobileResult=null;captureState.serverBaseLabels=null;baseChanged();
+      const config=engineConfig;
+      if(!config)throw Error("Missing engine configuration");
+      if(["sam3","hybrid"].includes(config.engine)){await runConcepts(s.id,manualState,config);}
+      else if(config.engine==="yolo"){
+        captureState.manualBase=true;captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.reopenedBaseLabels=null;baseChanged();
+        await fuseYolo(s.id,{preserveRegistry:true,config});
+      }else if(config.engine==="grabcut"){
+        captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.manualBase=false;baseChanged();
         await ensureAutomaticBase();
+      }else{
+        await runMobile({choice:config.engine,padding:config.roiPadding});
       }
       await checkpoint();
-      await fuseYolo(s.id,{preserveRegistry:!!manualState});
-      }
-      if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
-        throw Error("Initial segmentation produced an empty mask"+(mobileError?": "+mobileError:" — adjust subject ROI or enable YOLO"));
-      if(pipeline==="guided"&&!existing?.temporal?.keyframe){await learnFromKeyframes(s.id,$("conceptEngine").value==="sam3"&&$("conceptAppearance").checked?"appearance":"hybrid");}
+      if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))throw Error("Selected engine produced an empty mask");
+      if(pipeline==="guided"&&!existing?.temporal?.keyframe)await learnFromKeyframes(s.id,config.engine==="hybrid"?"appearance":"hybrid");
       if(manualState){
         const w=im.naturalWidth,h=im.naturalHeight;
         const merged=mergeManualAnnotations(manualState,semanticEditor.export(),getBaseLabels(w,h));
@@ -237,6 +239,7 @@ export function bindVideoReview() {
   }});
   bindEditor(async (blob,name,project)=>ingest(blob,name,project));
   bindUnified();
+  bindEngineSettings();
   bindDrafts();
   const receive = (blob,name) => openEditor(blob,name);
   $("videoSampleFps").onchange=()=>{const mode=$("videoSampleFps").value;$("videoCustomWrap").hidden=mode!=="custom";$("videoSamplingParameterWrap").hidden=!["stride","target","interval"].includes(mode);$("videoSamplingParameter").value=mode==="target"?200:mode==="interval"?0.2:3;updateSamplingEstimate();};

@@ -4,9 +4,9 @@ import { getBaseLabels } from "../renderer.mjs";
 import { decodeLabelMask } from "../automatic-base.mjs";
 import { baseChanged } from "../editor-state.mjs";
 
-export async function fuseYolo(step,{preserveRegistry=false}={}){
-  if(!$("videoYolo").checked)return;
-  const r=await fetch("/api/capture/video/yolo",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({session:captureState.session,step,size:$("videoYoloSize").value,confidence:Number($("videoYoloConfidence").value),device:$("videoYoloDevice").value})});
+export async function fuseYolo(step,{preserveRegistry=false,config=null}={}){
+  if(!config&&!$("videoYolo").checked)return;
+  const r=await fetch("/api/capture/video/yolo",{method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify({session:captureState.session,step,size:config?.yoloSize??$("videoYoloSize").value,confidence:config?.yoloConfidence??Number($("videoYoloConfidence").value),device:config?.yoloDevice??$("videoYoloDevice").value})});
   const data=await r.json();if(!r.ok)throw Error(data.error);
   const im=$("studioPhoto");await im.decode();
   const w=im.naturalWidth,h=im.naturalHeight,labels=getBaseLabels(w,h).slice();

@@ -168,7 +168,25 @@
                       light edits)</p>
                   </details>
                   <details class="annotation-panel">
-                    <summary>AI Segmentation</summary><label>Video engine <select id="conceptEngine"><option value="legacy">Existing lightweight engine</option><option value="sam3">SAM 3 (local Transformers weights)</option></select></label><label>Target class names (comma separated)<input id="conceptLabels" value="hair, face, eyeglasses, clothing, chair"></label><label><input id="conceptAppearance" type="checkbox"> Use local DINO appearance matching with references (experimental)</label><label>Concept confidence <input id="conceptConfidence" type="number" min="0.1" max="0.95" step="0.05" value="0.5"></label><p>New labels default to Context. Set their role in Labels. SAM 3 requires locally installed compatible weights.</p><label>Model <select id="mobileModel">
+                    <summary>AI Segmentation</summary>
+{% if request.args.get("format") == "video" %}
+<label>Segmentation engine <select id="conceptEngine"><option value="human">MediaPipe semantic human</option><option value="selfie">MediaPipe lightweight person</option><option value="grabcut">GrabCut / basic</option><option value="yolo">YOLO instance segmentation</option><option value="sam3">SAM 3 — local weights</option><option value="hybrid">SAM 3 + DINO — references (experimental)</option></select></label>
+<div id="conceptOptions" hidden><label>Target class names (comma separated)<input id="conceptLabels" value="hair, face, eyeglasses, clothing, chair"></label><label>Concept confidence <input id="conceptConfidence" type="number" min="0.1" max="0.95" step="0.05" value="0.5"></label><p>New labels default to Context. Set roles in Labels. Local compatible weights required.</p></div>
+<p id="engineHint" role="status"></p><div id="legacyModelOptions" hidden><label>MediaPipe variant <select id="mobileModel">
+                        <option value="auto">Auto (human scans)</option>
+                        <option value="human">MediaPipe semantic human</option>
+                        <option value="selfie">MediaPipe lightweight person</option>
+                        <option value="legacy">GrabCut / manual (fallback)</option>
+                      </select></label>
+                    <p id="mobileStatus" class="annotation-region-note" role="status">Models load from the dashboard
+                      computer; inference runs in this browser.</p><label>ROI padding (%) <input id="roiPadding"
+                        type="number" min="0" max="20" value="10" step="1"></label>
+                    <p class="annotation-region-note">Green: accept ROI. Yellow dashed: processing padding. Gray:
+                      ignored pixels. Head scans allow neck/clothes to continue below the accept ROI, but not clipped
+                      hair or face. Use Subject box (M) to adjust.</p>
+                  </div>
+<p id="videoEngineStatus" role="status"></p><div id="segmentationActions"></div><button id="mobileRun" type="button" hidden>Legacy mobile inference</button>
+{% else %}<label>Model <select id="mobileModel">
                         <option value="auto">Auto (human scans)</option>
                         <option value="human">MediaPipe semantic human</option>
                         <option value="selfie">MediaPipe lightweight person</option>
@@ -181,7 +199,8 @@
                       ignored pixels. Head scans allow neck/clothes to continue below the accept ROI, but not clipped
                       hair or face. Use Subject box (M) to adjust.</p><button id="mobileRun" type="button">Run / retry
                       mobile AI</button>
-                  </details>
+                  {% endif %}
+</details>
                   <details class="annotation-panel">
                     <summary>AI Segmentation Classes</summary>
                     <p class="annotation-region-note">Toggle automatically detected foreground classes. This does not
