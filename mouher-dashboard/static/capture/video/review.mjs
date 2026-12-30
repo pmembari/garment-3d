@@ -126,7 +126,7 @@ async function loadFrame() {
 
 async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline="initial",draft=null,refineOptions=null}={}) {
     const existing=captureState.records.get(s.id);
-    const savedManual=!rawOnly&&pipeline==="initial"&&existing?await eco("review",{session:captureState.session,step:s.id}):null;
+    const savedManual=!rawOnly&&["initial","guided"].includes(pipeline)&&existing?await eco("review",{session:captureState.session,step:s.id}):null;
     if(savedManual&&!savedManual.annotationState&&!draft?.state)throw Error("Saved manual annotations unavailable; previous record preserved");
     const manualState=draft?.state||savedManual?.annotationState;
     clearPreview(!!captureState.editBlob);
@@ -168,17 +168,18 @@ async function prepareFrame(s, {rawOnly=false, checkpoint=async()=>{}, pipeline=
       await fuseYolo(s.id,{preserveRegistry:!!manualState});
       if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
         throw Error("Initial segmentation produced an empty mask"+(mobileError?": "+mobileError:" — adjust subject ROI or enable YOLO"));
+      if(pipeline==="guided"&&!existing?.temporal?.keyframe){await learnFromKeyframes(s.id,"hybrid");}
       if(manualState){
         const w=im.naturalWidth,h=im.naturalHeight;
         const merged=mergeManualAnnotations(manualState,semanticEditor.export(),getBaseLabels(w,h));
         semanticEditor.importState(merged.state);
         captureState.reopenedBaseLabels={width:w,height:h,labels:merged.labels};
         captureState.mobileResult=null;captureState.serverBaseLabels=null;captureState.manualBase=false;captureState.selectedRegions=null;baseChanged();
-        captureState.temporal={keyframe:!!(existing?.temporal?.keyframe||draft)};
+        captureState.temporal={...captureState.temporal,keyframe:!!(existing?.temporal?.keyframe||draft)};
         drawPolygons();
       }
     }
-    if(pipeline==="initial"&&$("refineAuto").checked)refineFrame({quiet:true,options:refineOptions||refinementOptions()});
+    if(["initial","guided"].includes(pipeline)&&$("refineAuto").checked)refineFrame({quiet:true,options:refineOptions||refinementOptions()});
     await checkpoint();
     if(!getBaseLabels(im.naturalWidth,im.naturalHeight).some(x=>x>0))
       throw Error("Adaptation produced an empty mask; previous saved mask preserved");

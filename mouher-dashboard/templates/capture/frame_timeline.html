@@ -4,11 +4,11 @@
 <label>To <input id="videoRangeEnd" type="number" min="1" value="1" style="width:65px"></label>
 <button id="videoSelectRange" type="button">Select range</button>
 <button id="videoSelectAll" type="button">All</button><button id="videoSelectNone" type="button">Clear</button>
-</div><div class="studio-jobs"><button id="videoRunSelected" type="button">Initial segmentation selected</button><button id="videoRefineSelected" type="button">Refine selected frames</button><button id="videoRefineSettings" type="button" aria-label="Mask refinement settings" title="Mask refinement settings">⚙</button>
+</div><div class="studio-jobs"><label>Auto annotate <select id="smartStrategy"><option value="guided">Initial + selected references</option><option value="initial">Initial only</option><option value="adaptive">Correct existing masks</option><option value="interpolate">Between reference keys</option><option value="refine">Fill holes</option></select></label><button id="smartReferences" type="button">Set reference keys</button><button id="smartRun" type="button" class="primary">Run</button><span id="smartReferenceStatus">No reference keys selected</span><details><summary>Advanced actions</summary><button id="videoRunSelected" type="button">Initial segmentation selected</button><button id="videoRefineSelected" type="button">Refine selected frames</button><button id="videoRefineSettings" type="button" aria-label="Mask refinement settings" title="Mask refinement settings">⚙</button>
 <button id="videoRedoSelected" type="button">Adapt selected</button><button id="videoResetSelected" type="button">Reset AI selected</button>
 <button id="videoInterpolateAll" type="button">Adapt between selected keys</button>
 <button id="videoInterpolateSelected" type="button" hidden>Interpolate selected range</button>
-<span>Gold = manual keyframe · Green = interpolated</span>
+</details><span title="Gold = manual keyframe; green = interpolated">Keyframes / AI</span>
 <button id="videoTimelineStop" type="button" disabled>Stop inference</button>
 </div><details class="studio-more"><summary>Frame tools</summary><div class="actions"><button id="videoMoveLeft" type="button">Move left</button><button id="videoMoveRight" type="button">Move right</button>
 <button id="videoRemoveFrames" type="button">Remove selected</button><button id="videoRestoreFrames" type="button">Restore removed</button>

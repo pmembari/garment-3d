@@ -92,6 +92,7 @@ export function bindUnified(){
     $("editCropPreview").hidden=mode!=="clip";
     $("annotationSurface").style.display=mode==="frame"?"":"none";
     clip.hidden=mode!=="clip";
+    bar.hidden=mode!=="camera";
     $("unifiedEmpty").hidden=mode!=="frame"||!!captureState.editBlob;
     if(mode===lastMode)return;
     lastMode=mode;generation++;

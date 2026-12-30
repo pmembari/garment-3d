@@ -1,9 +1,9 @@
 import { $,steps,token } from "../configuration.mjs";
 import { captureState } from "../state.mjs";
 import { status } from "../capture-ui.mjs";
-let selected=new Set(),anchor=null,session=null;
+let selected=new Set(),anchor=null,session=null,referenceKeys=[];
 function sync(){
-  if(session!==captureState.session){selected.clear();anchor=null;session=captureState.session;try{selected=new Set(JSON.parse(localStorage.getItem("mouherSelection-"+session)||"[]"));}catch{}}
+  if(session!==captureState.session){selected.clear();anchor=null;referenceKeys=[];session=captureState.session;try{selected=new Set(JSON.parse(localStorage.getItem("mouherSelection-"+session)||"[]"));}catch{}}
   const ids=new Set(steps.map(s=>s.id));selected=new Set([...selected].filter(id=>ids.has(id)));
 }
 export function bindTimeline({run,save}){
@@ -41,6 +41,18 @@ export function bindTimeline({run,save}){
     selected=new Set(steps.slice(a-1,b).map(s=>s.id));paint();};
   $("videoSelectAll").onclick=()=>{selected=new Set(steps.filter(s=>s.kind==="photo").map(s=>s.id));paint();};
   $("videoSelectNone").onclick=()=>{selected.clear();anchor=null;paint();};
+  $("smartReferences").onclick=()=>{sync();referenceKeys=[...selected].filter(id=>captureState.records.get(id)?.temporal?.keyframe&&!captureState.records.get(id)?.temporal?.stale);$("smartReferenceStatus").textContent=referenceKeys.length+" reference keys";status(referenceKeys.length?"Reference keys stored; now select target frames":"Select saved manual keyframes first");};
+  $("smartRun").onclick=()=>{sync();if(captureState.busy)return;const pipeline=$("smartStrategy").value;
+    const ids=selected.size?[...selected]:steps[captureState.index]?.kind==="photo"?[steps[captureState.index].id]:[];
+    const keys=referenceKeys.filter(id=>captureState.records.get(id)?.temporal?.keyframe&&!captureState.records.get(id)?.temporal?.stale);
+    if(!ids.length){status("Select target frames");return;}
+    if(["guided","adaptive","interpolate"].includes(pipeline)&&!keys.length){status("Select saved manual keyframes and click Set reference keys first");return;}
+    if(pipeline==="interpolate"&&keys.length<2){status("Two reference keys required");return;}
+    const order=captureState.sourceOrder||steps.map(s=>s.id);
+    const targets=pipeline==="interpolate"?ids.filter(id=>!keys.includes(id)&&order.indexOf(id)>Math.min(...keys.map(k=>order.indexOf(k)))&&order.indexOf(id)<Math.max(...keys.map(k=>order.indexOf(k)))):ids;
+    if(!targets.length){status("No target frames in range");return;}
+    if(confirm("Process "+targets.length+" target frames using "+keys.length+" selected references?"))run(targets,true,pipeline,keys);
+  };
   function start(force,pipeline){sync();const ids=selected.size?[...selected]:pipeline==="initial"&&steps[captureState.index]?.kind==="photo"?[steps[captureState.index].id]:[];if(!ids.length){status("Select frames first");return;}status("Initial request: "+ids.length+" frame(s) — "+pipeline);run(ids,force,pipeline);}
   $("videoRunSelected").onclick=()=>start(true,"initial");$("videoRedoSelected").onclick=()=>start(true,"adaptive");$("videoResetSelected").onclick=()=>start(true,"initial");
   window.mouherSelectedFrames=()=>{sync();return [...selected];};

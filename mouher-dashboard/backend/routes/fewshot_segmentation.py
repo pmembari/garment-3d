@@ -30,7 +30,11 @@ def register_fewshot(app,eco_path):
                     raise ValueError("Invalid learning settings")
                 rows=[r for r in dataset_records(root) if r.get("step") in rank and r["step"]!=step and r.get("temporal",{}).get("keyframe") and not r["temporal"].get("stale") and r.get("semanticMask") and r.get("classes")]
                 rows.sort(key=lambda r:abs(rank[r["step"]]-rank[step]))
-                if mode=="one" and d.get("reference"):
+                if mode!="interpolate" and d.get("referenceKeys") is not None:
+                    keys=d["referenceKeys"]
+                    if not isinstance(keys,list) or not keys or any(not isinstance(k,str) or k not in rank for k in keys):raise ValueError("Invalid selected references")
+                    rows=[r for r in rows if r["step"] in keys]
+                if mode=="one" and d.get("reference") and not d.get("referenceKeys"):
                     rows=[r for r in rows if r["step"]==d["reference"]]
                 if mode=="interpolate":
                     active=set(manifest.get("timelineOrder",rank))
