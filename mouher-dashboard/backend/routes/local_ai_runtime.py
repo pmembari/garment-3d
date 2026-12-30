@@ -88,7 +88,15 @@ snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2], allow_patterns=['*
         with LOCK:
             JOB.update(state="error", error=str(exc))
 
-def register_local_runtime(app):
+def register_local_runtime(app, eco_path):
+    @app.post("/api/capture/local-ai/verify")
+    def verify_local_ai():
+        from backend.routes.local_ai_verify import verify
+        try:
+            return jsonify(verify(request.get_json() or {}, eco_path))
+        except Exception as exc:
+            return jsonify(error=str(exc)), 400
+
     @app.get("/api/capture/local-ai")
     def local_ai_status():
         with LOCK:

@@ -9,7 +9,7 @@ export async function runConcepts(step,manualState,config){
  const classes=[];
  for(const name of [...new Set(names)]){
   let c=semanticEditor.classes.find(c=>c.id!==0&&c.name.toLowerCase()===name.toLowerCase());
-  if(!c){semanticEditor.addClass(name,"#60a5fa","context");c=semanticEditor.classes.find(c=>c.name===name);}
+  if(!c){const source=config.classes?.find(x=>x.name===name);semanticEditor.addClass(name,source?.color||"#60a5fa",source?.role||"context");c=semanticEditor.classes.find(c=>c.name===name);}
   if(!c)throw Error("Unable to create class "+name);
   classes.push({id:c.id,name:c.name});
  }

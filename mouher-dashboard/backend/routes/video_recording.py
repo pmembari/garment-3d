@@ -109,7 +109,7 @@ def register(app, eco_path):
     from backend.routes.concept_segmentation import register_concepts
     register_concepts(app, eco_path)
     from backend.routes.local_ai_runtime import register_local_runtime
-    register_local_runtime(app)
+    register_local_runtime(app, eco_path)
 
     @app.post("/api/capture/video/upload")
     def video_upload():
